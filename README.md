@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nexus
 
-## Getting Started
+Nexus is a calm, personal knowledge space for notes, learning, tasks, and revision. This repository currently contains the complete Milestone 1 interface foundation: a responsive dashboard, mobile navigation, persisted light/dark theme preference, and a PostgreSQL/Prisma data model ready for authentication.
 
-First, run the development server:
+## Run locally
 
 ```bash
+npm install
+cp .env.example .env
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Configure services
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Create a PostgreSQL database (Supabase Postgres, Neon, or local PostgreSQL) and put its connection string in `DATABASE_URL`.
+2. Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32` and set `BETTER_AUTH_URL` to the deployed site URL when deploying.
+3. Create a Supabase project and fill in its public URL and anonymous key. Storage will be used beginning in Milestone 4.
+4. Apply the database schema with `npx prisma migrate dev --name init`.
 
-## Learn More
+## Validation
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The production build succeeds with no TypeScript errors.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploy to Vercel
 
-## Deploy on Vercel
+Import this repository in Vercel, set the environment variables listed in `.env.example`, and deploy. Set `BETTER_AUTH_URL` to the Vercel production URL after the first deployment.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Roadmap
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Development deliberately stops after the foundation. Notes, graph knowledge, resources, tasks, flashcards, AI, and polish follow the milestone plan once the external service credentials are configured.
