@@ -57,7 +57,7 @@ export async function PATCH(req: Request, props: { params: Params }) {
     }
 
     const body = await req.json();
-    const { title, content, tags } = body;
+    const { title, content, tags, folder, isPinned, isFavorite, isTrash } = body;
 
     const updatedNote = await prisma.note.update({
       where: { id },
@@ -65,6 +65,10 @@ export async function PATCH(req: Request, props: { params: Params }) {
         title: title !== undefined ? title : undefined,
         content: content !== undefined ? content : undefined,
         tags: tags !== undefined ? tags : undefined,
+        folder: folder !== undefined ? folder : undefined,
+        isPinned: isPinned !== undefined ? isPinned : undefined,
+        isFavorite: isFavorite !== undefined ? isFavorite : undefined,
+        isTrash: isTrash !== undefined ? isTrash : undefined,
       },
     });
 

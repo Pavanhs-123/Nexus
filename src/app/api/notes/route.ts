@@ -29,7 +29,7 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
@@ -40,14 +40,30 @@ export async function POST() {
     }
 
     const userId = session.user.id;
+    let title = "Untitled Note";
+    let folder = null;
+    let tags: string[] = [];
 
-    // Create a new empty note
+    try {
+      const body = await req.json();
+      if (body.title) title = body.title;
+      if (body.folder) folder = body.folder;
+      if (body.tags) tags = body.tags;
+    } catch {
+      // Body might be empty, use defaults
+    }
+
+    // Create a new note with optional configurations
     const note = await prisma.note.create({
       data: {
         userId,
-        title: "Untitled Note",
-        content: "",
-        tags: [],
+        title,
+        content: "[]", // Default to an empty JSON blocks array
+        tags,
+        folder,
+        isPinned: false,
+        isFavorite: false,
+        isTrash: false,
       },
     });
 
