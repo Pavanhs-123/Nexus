@@ -259,9 +259,10 @@ a { color: inherit; text-decoration: none; }
 
 .block-wrapper {
   position: relative;
-  border-radius: 6px;
+  border-radius: 8px;
   transition: background-color 0.15s ease;
-  padding: 2px 4px;
+  padding: 3px 6px;
+  margin-bottom: 18px; /* Natural paragraph block spacing */
 }
 
 .block-wrapper:hover {
@@ -272,8 +273,8 @@ a { color: inherit; text-decoration: none; }
   display: block;
   outline: none;
   border: 0;
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 17.5px; /* Body text 17-18px */
+  line-height: 1.75; /* Comfortable reading height */
   color: var(--ink);
   resize: none;
   background: transparent;
@@ -290,17 +291,20 @@ a { color: inherit; text-decoration: none; }
   font-size: 30px;
   font-weight: 800;
   letter-spacing: -0.75px;
+  line-height: 1.35;
 }
 
 .h2-wrapper textarea {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.5px;
+  line-height: 1.4;
 }
 
 .h3-wrapper textarea {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 /* Quote styling */

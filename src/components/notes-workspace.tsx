@@ -5,6 +5,7 @@ import {
   Plus, 
   Search, 
   Trash2, 
+  Eye,
   LoaderCircle, 
   Tag, 
   X, 
@@ -132,12 +133,17 @@ export function NotesWorkspace() {
   const [newNoteTags, setNewNoteTags] = useState("");
 
   // Sidebar controls
+  const [sidebarWidth, setSidebarWidth] = useState(240);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedFolderFilter, setSelectedFolderFilter] = useState<string | null>(null);
   const [showTrashOnly, setShowTrashOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"updated" | "title">("updated");
+
+  // Focus Mode & Lightbox
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  const [lightboxImageSrc, setLightboxImageSrc] = useState<string | null>(null);
 
   // Collapsed Sidebar Sections
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
@@ -152,11 +158,61 @@ export function NotesWorkspace() {
 
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const newNoteTitleRef = useRef<HTMLInputElement | null>(null);
   const blocksRef = useRef<EditorBlock[]>(blocks);
+  const [isResizing, setIsResizing] = useState(false);
 
   useEffect(() => {
     blocksRef.current = blocks;
   }, [blocks]);
+
+  // Sidebar Drag Resizer handler using useEffect listener lifecycle
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const newWidth = Math.max(180, Math.min(450, e.clientX));
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+
+    return () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isResizing]);
+
+  const startResizing = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizing(true);
+  }, []);
+
+  // Global keydown listeners for Alt + F Focus Mode toggle
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setIsFocusMode((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
+  // Autofocus New Note Title input
+  useEffect(() => {
+    if (newNoteModalOpen) {
+      setTimeout(() => {
+        newNoteTitleRef.current?.focus();
+      }, 80);
+    }
+  }, [newNoteModalOpen]);
 
   // Monitor network status
   useEffect(() => {
@@ -340,6 +396,15 @@ export function NotesWorkspace() {
     setActiveDrawingBlockId(null);
     triggerAutosave(nextBlocks);
   }, [activeDrawingBlockId, triggerAutosave]);
+
+  const handleModalKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleCreateNote();
+    } else if (e.key === "Escape") {
+      setNewNoteModalOpen(false);
+    }
+  };
 
   // Block text mutations
   const updateBlockContent = (index: number, content: string) => {
@@ -821,7 +886,8 @@ export function NotesWorkspace() {
               <img
                 src={block.imageSrc}
                 alt="Uploaded"
-                style={{ width: "100%", borderRadius: "8px", border: "1px solid var(--border)", display: "block", height: "auto" }}
+                onClick={() => setLightboxImageSrc(block.imageSrc || null)}
+                style={{ width: "100%", borderRadius: "8px", border: "1px solid var(--border)", display: "block", height: "auto", cursor: "zoom-in" }}
               />
               <input
                 value={block.imageCaption || ""}
@@ -877,11 +943,11 @@ export function NotesWorkspace() {
       background: "transparent",
       resize: "none",
       overflow: "hidden",
-      lineHeight: "1.65",
+      lineHeight: "1.75",
       color: "var(--ink)",
       margin: 0,
       padding: "2px 0",
-      fontSize: block.type === "h1" ? "28px" : block.type === "h2" ? "21px" : block.type === "h3" ? "17px" : block.type === "code" ? "13px" : "14px",
+      fontSize: block.type === "h1" ? "30px" : block.type === "h2" ? "24px" : block.type === "h3" ? "20px" : block.type === "code" ? "13.5px" : "17.5px",
       fontWeight: block.type === "h1" || block.type === "h2" || block.type === "h3" ? 750 : "normal",
       fontFamily: block.type === "code" ? "monospace" : "inherit"
     };
@@ -972,9 +1038,25 @@ export function NotesWorkspace() {
   const selectedNote = notes.find((n) => n.id === selectedNoteId);
 
   return (
-    <div className={`notes-workspace-container ${sidebarCollapsed ? "sidebar-collapsed-layout" : ""}`}>
+    <div 
+      className="notes-workspace-container" 
+      style={{ 
+        display: "grid",
+        gridTemplateColumns: sidebarCollapsed || isFocusMode ? "0px 1fr" : `${sidebarWidth}px 1fr`,
+        height: "calc(100vh - 120px)",
+        position: "relative",
+        transition: isResizing ? "none" : "grid-template-columns 0.25s cubic-bezier(0.4, 0, 0.2, 1)"
+      }}
+    >
       {/* COLLAPSIBLE SIDEBAR */}
-      <aside className={`panel notes-list-panel ${sidebarCollapsed ? "collapsed" : ""}`}>
+      <aside 
+        className={`panel notes-list-panel ${sidebarCollapsed || isFocusMode ? "collapsed" : ""}`}
+        style={{
+          width: sidebarCollapsed || isFocusMode ? "0px" : `${sidebarWidth}px`,
+          position: "relative",
+          display: sidebarCollapsed || isFocusMode ? "none" : "flex"
+        }}
+      >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 style={{ fontSize: "14px", margin: 0, fontWeight: 750, color: "var(--ink)", display: "flex", alignItems: "center", gap: "6px" }}>
             <FolderOpen size={16} style={{ color: "var(--accent)" }} /> Workspace
@@ -1205,73 +1287,113 @@ export function NotesWorkspace() {
             🗑 {showTrashOnly ? "Active Notes" : "View Trash"}
           </button>
         </div>
+
+        {/* Resizer Handle */}
+        {!sidebarCollapsed && !isFocusMode && (
+          <div
+            onMouseDown={startResizing}
+            className="sidebar-resizer"
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: "4px",
+              cursor: "col-resize",
+              background: "transparent",
+              transition: "background 0.2s ease",
+              zIndex: 10
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--accent)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          />
+        )}
       </aside>
 
       {/* Toggle Sidebar Button */}
-      <button 
-        onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-        className="sidebar-collapse-trigger-btn"
-        style={{
-          position: "fixed",
-          bottom: "16px",
-          left: sidebarCollapsed ? "16px" : "272px",
-          transition: "left 0.2s ease",
-          zIndex: 30,
-          width: "36px",
-          height: "36px",
-          borderRadius: "50%",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-          display: "grid",
-          placeItems: "center",
-          color: "var(--accent)",
-          cursor: "pointer"
-        }}
-        title="Toggle Sidebar"
-      >
-        <FolderOpen size={16} />
-      </button>
+      {!isFocusMode && (
+        <button 
+          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          className="sidebar-collapse-trigger-btn"
+          style={{
+            position: "fixed",
+            bottom: "16px",
+            left: sidebarCollapsed ? "16px" : `${sidebarWidth + 16}px`,
+            transition: "left 0.2s ease",
+            zIndex: 30,
+            width: "36px",
+            height: "36px",
+            borderRadius: "50%",
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+            display: "grid",
+            placeItems: "center",
+            color: "var(--accent)",
+            cursor: "pointer"
+          }}
+          title="Toggle Sidebar"
+        >
+          <FolderOpen size={16} />
+        </button>
+      )}
 
       {/* RIGHT EDITOR PANEL */}
-      <main className="panel note-editor-panel" style={{ display: "flex", flexDirection: "column", padding: 0, height: "100%", overflow: "hidden" }}>
+      <main className="panel note-editor-panel" style={{ display: "flex", flexDirection: "column", padding: 0, height: "100%", overflow: "hidden", border: 0, background: "var(--surface)" }}>
         {selectedNoteId && selectedNote ? (
           <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
             
             {/* Header: Actions / Title indicators / Autosave indicators */}
-            <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                {/* Note title editable input */}
-                <input
-                  value={selectedNote.title}
-                  onChange={(e) => {
-                    setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: e.target.value } : n));
-                    saveNoteData(selectedNoteId, { title: e.target.value });
-                  }}
-                  placeholder="Untitled Document"
-                  style={{ border: 0, outline: "none", background: "transparent", fontSize: "16px", fontWeight: "bold", color: "var(--ink)", width: "240px" }}
-                />
+            <div style={{ padding: "14px 24px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--surface)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {/* Clean top path */}
+                <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: "500", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <FileText size={12} style={{ color: "var(--accent)" }} />
+                  <span>Workspace</span>
+                  <span style={{ color: "#d1cde0" }}>/</span>
+                  <span style={{ color: "var(--ink)", fontWeight: "600" }}>{selectedNote.title || "Untitled Note"}</span>
+                </span>
                 
-                <div style={{ display: "flex", gap: "4px" }}>
+                <div style={{ display: "flex", gap: "4px", marginLeft: "12px" }}>
                   <button 
                     onClick={() => handleToggleState(selectedNoteId, "isPinned")}
-                    style={{ border: 0, background: "transparent", color: selectedNote.isPinned ? "var(--accent)" : "var(--muted)" }}
+                    style={{ border: 0, background: "transparent", color: selectedNote.isPinned ? "var(--accent)" : "var(--muted)", cursor: "pointer" }}
                     title="Pin note"
                   >
-                    <Pin size={14} />
+                    <Pin size={13} />
                   </button>
                   <button 
                     onClick={() => handleToggleState(selectedNoteId, "isFavorite")}
-                    style={{ border: 0, background: "transparent", color: selectedNote.isFavorite ? "#e8893d" : "var(--muted)" }}
+                    style={{ border: 0, background: "transparent", color: selectedNote.isFavorite ? "#e8893d" : "var(--muted)", cursor: "pointer" }}
                     title="Favorite note"
                   >
-                    <Star size={14} />
+                    <Star size={13} />
                   </button>
                 </div>
               </div>
 
               {/* Status indicator / Trash controls */}
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                {/* Focus Mode button */}
+                <button
+                  onClick={() => setIsFocusMode(!isFocusMode)}
+                  className="new-note"
+                  style={{
+                    padding: "6px 12px",
+                    fontSize: "11.5px",
+                    background: isFocusMode ? "var(--ink)" : "var(--accent)",
+                    color: "white",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    boxShadow: "none",
+                    height: "30px"
+                  }}
+                  title="Toggle Focus Mode (Alt + F)"
+                >
+                  <Eye size={12} /> {isFocusMode ? "Exit Focus" : "Focus Mode"}
+                </button>
+
                 {/* Save Status indicators */}
                 <div style={{ fontSize: "11px", color: "var(--muted)", display: "flex", alignItems: "center", gap: "4px" }}>
                   {saveStatus === "saving" && (
@@ -1351,14 +1473,36 @@ export function NotesWorkspace() {
               style={{
                 flex: 1,
                 overflowY: "auto",
-                padding: "40px 0",
+                padding: "50px 0",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center"
               }}
             >
               {/* Limit reading width container */}
-              <div style={{ width: "100%", maxWidth: "720px", padding: "0 24px", display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ width: "100%", maxWidth: "720px", padding: "0 24px", display: "flex", flexDirection: "column", gap: "18px" }}>
+                
+                {/* Large Hero Title Input */}
+                <input
+                  value={selectedNote.title}
+                  onChange={(e) => {
+                    setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: e.target.value } : n));
+                    saveNoteData(selectedNoteId, { title: e.target.value });
+                  }}
+                  placeholder="Untitled Page"
+                  style={{
+                    fontSize: "36px",
+                    fontWeight: 800,
+                    color: "var(--ink)",
+                    background: "transparent",
+                    border: 0,
+                    outline: "none",
+                    width: "100%",
+                    marginBottom: "28px",
+                    letterSpacing: "-0.9px"
+                  }}
+                />
+
                 {blocks.map((block, index) => renderBlockItem(block, index))}
               </div>
             </div>
@@ -1505,8 +1649,10 @@ export function NotesWorkspace() {
               <label style={{ fontSize: "12px", fontWeight: "bold", color: "var(--ink)", display: "flex", flexDirection: "column", gap: "6px" }}>
                 Page Title
                 <input
+                  ref={newNoteTitleRef}
                   value={newNoteTitle}
                   onChange={(e) => setNewNoteTitle(e.target.value)}
+                  onKeyDown={handleModalKeyDown}
                   placeholder="Enter page title..."
                   style={{ padding: "10px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--bg)", color: "var(--ink)", outline: "none" }}
                 />
@@ -1517,6 +1663,7 @@ export function NotesWorkspace() {
                 <input
                   value={newNoteFolder}
                   onChange={(e) => setNewNoteFolder(e.target.value)}
+                  onKeyDown={handleModalKeyDown}
                   placeholder="e.g. Work, Learn, Design"
                   style={{ padding: "10px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--bg)", color: "var(--ink)", outline: "none" }}
                 />
@@ -1527,6 +1674,7 @@ export function NotesWorkspace() {
                 <input
                   value={newNoteTags}
                   onChange={(e) => setNewNoteTags(e.target.value)}
+                  onKeyDown={handleModalKeyDown}
                   placeholder="e.g. task, study, draft"
                   style={{ padding: "10px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--bg)", color: "var(--ink)", outline: "none" }}
                 />
@@ -1548,6 +1696,58 @@ export function NotesWorkspace() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* FLOAT EXIT FOCUS CONTROLLER */}
+      {isFocusMode && (
+        <button
+          onClick={() => setIsFocusMode(false)}
+          style={{
+            position: "fixed",
+            bottom: "24px",
+            right: "24px",
+            padding: "10px 20px",
+            borderRadius: "30px",
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            color: "var(--ink)",
+            fontSize: "12px",
+            fontWeight: "bold",
+            boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
+            zIndex: 90,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            animation: "fadeIn 0.2s ease"
+          }}
+        >
+          <X size={14} /> Exit Focus Mode
+        </button>
+      )}
+
+      {/* LIGHTBOX MODAL OVERLAY */}
+      {lightboxImageSrc && (
+        <div 
+          onClick={() => setLightboxImageSrc(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.85)",
+            backdropFilter: "blur(8px)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 200,
+            cursor: "zoom-out",
+            animation: "fadeIn 0.15s ease"
+          }}
+        >
+          <img 
+            src={lightboxImageSrc} 
+            alt="Fullscreen preview" 
+            style={{ maxHeight: "88vh", maxWidth: "88vw", objectFit: "contain", borderRadius: "12px", boxShadow: "0 20px 50px rgba(0,0,0,0.4)" }} 
+          />
         </div>
       )}
     </div>
