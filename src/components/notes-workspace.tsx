@@ -48,6 +48,18 @@ export function NotesWorkspace() {
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const activeNoteRef = useRef<string | null>(null);
 
+  // Refs for tracking active editor values safely without closures/triggering loop re-renders
+  const editTitleRef = useRef(editTitle);
+  const editContentRef = useRef(editContent);
+  const editTagsRef = useRef(editTags);
+
+  // Keep refs in sync with states in a useEffect
+  useEffect(() => {
+    editTitleRef.current = editTitle;
+    editContentRef.current = editContent;
+    editTagsRef.current = editTags;
+  }, [editTitle, editContent, editTags]);
+
   // Call the PATCH API
   const saveNote = useCallback(async (id: string, data: { title: string; content: string; tags: string[] }) => {
     try {
@@ -71,18 +83,18 @@ export function NotesWorkspace() {
     }
   }, []);
 
-  // Triggers immediate save
+  // Triggers immediate save (stable dependencies since it reads from refs)
   const triggerSaveImmediately = useCallback(() => {
     if (selectedNoteId && saveStatus === "saving") {
       saveNote(selectedNoteId, {
-        title: editTitle,
-        content: editContent,
-        tags: editTags,
+        title: editTitleRef.current,
+        content: editContentRef.current,
+        tags: editTagsRef.current,
       });
     }
-  }, [selectedNoteId, saveStatus, editTitle, editContent, editTags, saveNote]);
+  }, [selectedNoteId, saveStatus, saveNote]);
 
-  // Select a note to view/edit
+  // Select a note to view/edit (stable dependencies)
   const selectNote = useCallback((note: Note) => {
     // Save any pending changes before switching
     if (saveTimerRef.current) {
@@ -98,7 +110,7 @@ export function NotesWorkspace() {
     activeNoteRef.current = note.id;
   }, [triggerSaveImmediately]);
 
-  // Fetch all notes
+  // Fetch all notes (stable dependencies)
   const fetchNotes = useCallback(async (selectFirst = false) => {
     try {
       setLoading(true);
@@ -117,6 +129,7 @@ export function NotesWorkspace() {
     }
   }, [selectNote]);
 
+  // Fetch only once on mount! (stable deps since fetchNotes is stable)
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchNotes(true);
@@ -125,7 +138,8 @@ export function NotesWorkspace() {
       clearTimeout(timer);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [fetchNotes]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Create a new note
   const createNote = async () => {
@@ -176,35 +190,63 @@ export function NotesWorkspace() {
   ) => {
     if (!selectedNoteId) return;
 
-    // Optimistically update local view lists
+    let nextTitle = editTitle;
+    let nextContent = editContent;
+    let nextTags = editTags;
+
+    // Optimistically update local states & refs
+    if (field === "title") {
+      nextTitle = value as string;
+      setEditTitle(nextTitle);
+      editTitleRef.current = nextTitle;
+    }
+    if (field === "content") {
+      nextContent = value as string;
+      
+      // Auto-generate title if it's currently empty or "Untitled Note"
+      if (editTitle === "" || editTitle === "Untitled Note") {
+        const firstLine = nextContent.trim().split("\n")[0];
+        const cleanedTitle = firstLine.replace(/^[#\s*-_]+/, "").trim();
+        if (cleanedTitle && cleanedTitle.length > 0 && cleanedTitle.length < 50) {
+          nextTitle = cleanedTitle;
+          setEditTitle(nextTitle);
+          editTitleRef.current = nextTitle;
+        }
+      }
+      
+      setEditContent(nextContent);
+      editContentRef.current = nextContent;
+    }
+    if (field === "tags") {
+      nextTags = value as string[];
+      setEditTags(nextTags);
+      editTagsRef.current = nextTags;
+    }
+
+    // Optimistically update notes list so sidebar matches typing instantly
     setNotes((prev) =>
       prev.map((n) =>
         n.id === selectedNoteId
           ? {
               ...n,
-              title: field === "title" ? (value as string) : n.title,
-              content: field === "content" ? (value as string) : n.content,
-              tags: field === "tags" ? (value as string[]) : n.tags,
+              title: nextTitle,
+              content: nextContent,
+              tags: nextTags,
               updatedAt: new Date().toISOString(),
             }
           : n
       )
     );
 
-    // Set local states
-    if (field === "title") setEditTitle(value as string);
-    if (field === "content") setEditContent(value as string);
-    if (field === "tags") setEditTags(value as string[]);
-
-    // Set save timer
+    // Set save status and queue timer using the refs
     setSaveStatus("saving");
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = setTimeout(() => {
       saveNote(selectedNoteId, {
-        title: field === "title" ? (value as string) : editTitle,
-        content: field === "content" ? (value as string) : editContent,
-        tags: field === "tags" ? (value as string[]) : editTags,
+        title: editTitleRef.current,
+        content: editContentRef.current,
+        tags: editTagsRef.current,
       });
     }, 1000);
   };
@@ -245,7 +287,7 @@ export function NotesWorkspace() {
   const selectedNote = notes.find((n) => n.id === selectedNoteId);
 
   return (
-    <div className="notes-workspace-container" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: "24px", height: "calc(100vh - 180px)", minHeight: "500px" }}>
+    <div className="notes-workspace-container" style={{ height: "calc(100vh - 180px)", minHeight: "500px" }}>
       {/* LEFT SIDE PANEL: Notes List */}
       <aside className="panel notes-list-panel" style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "18px", height: "100%", overflow: "hidden" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
