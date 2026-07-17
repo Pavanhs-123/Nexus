@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { 
@@ -21,6 +21,14 @@ import {
   MoreHorizontal
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { NotesWorkspace } from "@/components/notes-workspace";
+
+interface DashboardNote {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt: string;
+}
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard" },
@@ -31,18 +39,13 @@ const navItems = [
   { icon: Layers, label: "Flashcards" },
 ];
 
-const notes = [
-  ["Designing a better learning system", "Today", "#7c6cff"],
-  ["Ideas for the next chapter", "Yesterday", "#ffab5b"],
-  ["Books worth returning to", "Jul 12", "#5abf96"],
-];
-
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted) {
@@ -69,19 +72,32 @@ export default function Home() {
   const [greeting, setGreeting] = useState("Good evening");
   const [dateString, setDateString] = useState("");
   const [configError, setConfigError] = useState<string | null>(null);
+  
+  // Navigation & view states
+  const [activeTab, setActiveTab] = useState("Dashboard");
+  const [notesCount, setNotesCount] = useState(0);
+  const [recentNotes, setRecentNotes] = useState<DashboardNote[]>([]);
 
   const { data: session, isPending } = authClient.useSession();
 
   // Dynamic greeting based on time of day
   useEffect(() => {
     const hours = new Date().getHours();
-    if (hours < 12) setGreeting("Good morning");
-    else if (hours < 17) setGreeting("Good afternoon");
-    else if (hours < 22) setGreeting("Good evening");
-    else setGreeting("Good night");
+    let nextGreeting = "Good evening";
+    if (hours < 12) nextGreeting = "Good morning";
+    else if (hours < 17) nextGreeting = "Good afternoon";
+    else if (hours < 22) nextGreeting = "Good evening";
+    else nextGreeting = "Good night";
 
     const options: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
-    setDateString(new Date().toLocaleDateString("en-US", options).toUpperCase());
+    const dateStr = new Date().toLocaleDateString("en-US", options).toUpperCase();
+
+    const timer = setTimeout(() => {
+      setGreeting(nextGreeting);
+      setDateString(dateStr);
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, []);
 
   // Check if database is configured/connected
@@ -90,13 +106,41 @@ export default function Home() {
       .then(async (res) => {
         if (res.status === 503) {
           const body = await res.json().catch(() => ({}));
-          setConfigError(body.error || "Authentication/Database is not configured.");
+          const timer = setTimeout(() => {
+            setConfigError(body.error || "Authentication/Database is not configured.");
+          }, 0);
+          return () => clearTimeout(timer);
         }
       })
-      .catch((err) => {
-        console.error("Auth check failed:", err);
+      .catch((err: unknown) => {
+        console.error("Auth check failed:", err instanceof Error ? err.message : "Unknown error");
       });
   }, []);
+
+  // Fetch recent notes list & count for the dashboard
+  const fetchDashboardData = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notes");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setNotesCount(data.length);
+          setRecentNotes(data.slice(0, 3));
+        }
+      }
+    } catch (err: unknown) {
+      console.error("Failed to load dashboard notes data:", err instanceof Error ? err.message : "Unknown error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (session && !configError) {
+      const timer = setTimeout(() => {
+        fetchDashboardData();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [session, configError, fetchDashboardData, activeTab]); // Reload when switching back to dashboard
 
   // Protect page: Redirect to sign-in if not logged in
   useEffect(() => {
@@ -166,8 +210,17 @@ export default function Home() {
         <div className="brand"><span className="brand-mark">N</span><span>Nexus</span></div>
         <div className="workspace-label">PERSONAL SPACE</div>
         <nav aria-label="Main navigation">
-          {navItems.map(({ icon: Icon, label }, index) => (
-            <a className={`nav-link ${index === 0 ? "nav-active" : ""}`} href="#" key={label} onClick={() => setMenuOpen(false)}>
+          {navItems.map(({ icon: Icon, label }) => (
+            <a 
+              className={`nav-link ${activeTab === label ? "nav-active" : ""}`} 
+              href="#" 
+              key={label} 
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveTab(label);
+                setMenuOpen(false);
+              }}
+            >
               <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                 <Icon size={16} />
               </span>
@@ -223,7 +276,7 @@ export default function Home() {
               </button>
             </div>
           )}
-          <a className="nav-link" href="#">
+          <a className="nav-link" href="#" onClick={(e) => { e.preventDefault(); alert("Settings are coming soon!"); }}>
             <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
               <Settings size={16} />
             </span>
@@ -245,111 +298,149 @@ export default function Home() {
       </aside>
       {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
 
-      <main className="main-content">
+      <main className="main-content" style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
         <header className="topbar">
           <button className="mobile-menu icon-button" onClick={() => setMenuOpen(true)} aria-label="Open navigation">☰</button>
-          <div className="breadcrumb">Personal space <span>/</span> Dashboard</div>
+          <div className="breadcrumb">Personal space <span>/</span> {activeTab}</div>
           <div className="header-actions">
-            <button className="icon-button" aria-label="Search">
-              <Search size={18} />
-            </button>
-            <ThemeToggle />
-            <button className="new-note">
-              <Plus size={16} style={{ display: "inline-block", marginRight: "6px", verticalAlign: "middle" }} />
-              <span>New note</span>
-            </button>
+            {activeTab === "Dashboard" ? (
+              <>
+                <button className="icon-button" aria-label="Search" onClick={() => setActiveTab("Notes")}>
+                  <Search size={18} />
+                </button>
+                <ThemeToggle />
+                <button className="new-note" onClick={() => setActiveTab("Notes")}>
+                  <Plus size={16} style={{ display: "inline-block", marginRight: "6px", verticalAlign: "middle" }} />
+                  <span>New note</span>
+                </button>
+              </>
+            ) : (
+              <ThemeToggle />
+            )}
           </div>
         </header>
 
-        <section className="content-wrap">
-          <div className="hero">
-            <div>
-              <p className="eyebrow">{dateString}</p>
-              <h1>{greeting}, {firstName}.</h1>
-              <p className="subtle">A calm space for your ideas, learning, and work.</p>
-            </div>
-            <div className="streak">
-              <span>✦</span>
-              <div>
-                <strong>12 day streak</strong>
-                <small>Keep the momentum going</small>
-              </div>
-            </div>
-          </div>
-
-          <div className="stats-grid">
-            <article className="stat-card">
-              <span className="stat-icon violet"><Sparkles size={18} /></span>
-              <div>
-                <strong>24</strong>
-                <p>Notes created</p>
-                <small>+4 this week</small>
-              </div>
-            </article>
-            <article className="stat-card">
-              <span className="stat-icon orange"><CheckSquare size={18} /></span>
-              <div>
-                <strong>7</strong>
-                <p>Tasks remaining</p>
-                <small>2 due today</small>
-              </div>
-            </article>
-            <article className="stat-card">
-              <span className="stat-icon green"><Layers size={18} /></span>
-              <div>
-                <strong>36</strong>
-                <p>Cards to review</p>
-                <small>10 min session</small>
-              </div>
-            </article>
-          </div>
-
-          <div className="dashboard-grid">
-            <section className="panel recent-panel">
-              <div className="panel-heading">
+        <section className="content-wrap" style={{ flex: 1, overflowY: "auto", padding: activeTab === "Notes" ? "20px" : "49px 42px" }}>
+          
+          {/* TAB 1: Dashboard View */}
+          {activeTab === "Dashboard" && (
+            <>
+              <div className="hero">
                 <div>
-                  <h2>Recent notes</h2>
-                  <p>Pick up where you left off</p>
+                  <p className="eyebrow">{dateString}</p>
+                  <h1>{greeting}, {firstName}.</h1>
+                  <p className="subtle">A calm space for your ideas, learning, and work.</p>
                 </div>
-                <a href="#">View all →</a>
-              </div>
-              <div className="notes-list">
-                {notes.map(([title, date, color]) => (
-                  <article className="note-row" key={title}>
-                    <span className="note-dot" style={{ backgroundColor: color }} />
-                    <div>
-                      <h3>{title}</h3>
-                      <p>Updated {date}</p>
-                    </div>
-                    <button aria-label={`More actions for ${title}`}><MoreHorizontal size={14} /></button>
-                  </article>
-                ))}
-              </div>
-              <button className="wide-action">+ Create a new note</button>
-            </section>
-            
-            <section className="right-column">
-              <article className="panel focus-card">
-                <div className="panel-heading">
+                <div className="streak">
+                  <span>✦</span>
                   <div>
-                    <h2>Today&apos;s focus</h2>
-                    <p>One thing at a time</p>
+                    <strong>12 day streak</strong>
+                    <small>Keep the momentum going</small>
                   </div>
-                  <span className="focus-icon">◎</span>
                 </div>
-                <div className="focus-empty">
-                  <span style={{ display: "inline-flex", justifyContent: "center", marginBottom: "8px" }}><Sparkles size={20} /></span>
-                  <h3>What matters most today?</h3>
-                  <p>Create a focused task to get started.</p>
-                  <button>Set a focus</button>
-                </div>
-              </article>
-              <article className="panel quote">
-                <p>“The mind is for having ideas, not holding them.”</p>
-                <span>— David Allen</span>
-              </article>
-            </section>
-          </div>
+              </div>
+
+              <div className="stats-grid">
+                <article className="stat-card" onClick={() => setActiveTab("Notes")} style={{ cursor: "pointer" }}>
+                  <span className="stat-icon violet"><Sparkles size={18} /></span>
+                  <div>
+                    <strong>{notesCount}</strong>
+                    <p>Notes created</p>
+                    <small>Total in brain</small>
+                  </div>
+                </article>
+                <article className="stat-card" onClick={() => setActiveTab("Tasks")} style={{ cursor: "pointer" }}>
+                  <span className="stat-icon orange"><CheckSquare size={18} /></span>
+                  <div>
+                    <strong>7</strong>
+                    <p>Tasks remaining</p>
+                    <small>2 due today</small>
+                  </div>
+                </article>
+                <article className="stat-card" onClick={() => setActiveTab("Flashcards")} style={{ cursor: "pointer" }}>
+                  <span className="stat-icon green"><Layers size={18} /></span>
+                  <div>
+                    <strong>36</strong>
+                    <p>Cards to review</p>
+                    <small>10 min session</small>
+                  </div>
+                </article>
+              </div>
+
+              <div className="dashboard-grid">
+                <section className="panel recent-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Recent notes</h2>
+                      <p>Pick up where you left off</p>
+                    </div>
+                    <a href="#" onClick={(e) => { e.preventDefault(); setActiveTab("Notes"); }}>View all →</a>
+                  </div>
+                  <div className="notes-list">
+                    {recentNotes.length === 0 ? (
+                      <div style={{ textAlign: "center", padding: "30px 10px", color: "var(--muted)", fontSize: "13px" }}>
+                        No notes created yet. Click below to start!
+                      </div>
+                    ) : (
+                      recentNotes.map((note) => (
+                        <article 
+                          className="note-row" 
+                          key={note.id} 
+                          onClick={() => setActiveTab("Notes")} 
+                          style={{ cursor: "pointer" }}
+                        >
+                          <span className="note-dot" style={{ backgroundColor: "var(--accent)" }} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <h3 style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>{note.title || "Untitled Note"}</h3>
+                            <p>Updated {new Date(note.updatedAt).toLocaleDateString()}</p>
+                          </div>
+                          <button aria-label={`More actions for ${note.title}`}><MoreHorizontal size={14} /></button>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                  <button className="wide-action" onClick={() => setActiveTab("Notes")}>+ Create a new note</button>
+                </section>
+                
+                <section className="right-column">
+                  <article className="panel focus-card">
+                    <div className="panel-heading">
+                      <div>
+                        <h2>Today&apos;s focus</h2>
+                        <p>One thing at a time</p>
+                      </div>
+                      <span className="focus-icon">◎</span>
+                    </div>
+                    <div className="focus-empty">
+                      <span style={{ display: "inline-flex", justifyContent: "center", marginBottom: "8px" }}><Sparkles size={20} /></span>
+                      <h3>What matters most today?</h3>
+                      <p>Create a focused task to get started.</p>
+                      <button onClick={() => setActiveTab("Tasks")}>Set a focus</button>
+                    </div>
+                  </article>
+                  <article className="panel quote">
+                    <p>“The mind is for having ideas, not holding them.”</p>
+                    <span>— David Allen</span>
+                  </article>
+                </section>
+              </div>
+            </>
+          )}
+
+          {/* TAB 2: Notes Workspace View */}
+          {activeTab === "Notes" && <NotesWorkspace />}
+
+          {/* OTHER TABS: Coming Soon Placeholders */}
+          {activeTab !== "Dashboard" && activeTab !== "Notes" && (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "400px", textAlign: "center" }}>
+              <Sparkles size={40} style={{ color: "var(--accent)", marginBottom: "16px", opacity: 0.8 }} />
+              <h2 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 8px" }}>{activeTab} is coming soon</h2>
+              <p style={{ color: "var(--muted)", fontSize: "14px", maxWidth: "400px", margin: 0, lineHeight: 1.5 }}>
+                We are currently building the core architecture. The {activeTab} workspace will be delivered in an upcoming milestone.
+              </p>
+            </div>
+          )}
+
         </section>
       </main>
     </div>
