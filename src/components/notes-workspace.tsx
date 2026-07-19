@@ -32,7 +32,9 @@ import {
   WifiOff,
   CloudLightning,
   ArrowUpDown,
-  Activity
+  Activity,
+  Menu,
+  Sparkles
 } from "lucide-react";
 import { DrawingCanvas, DrawElement } from "./drawing-canvas";
 
@@ -114,7 +116,22 @@ function convertMarkdownToBlocks(markdown: string): EditorBlock[] {
   return blocks.length > 0 ? blocks : [{ id: "first-block", type: "text", content: "" }];
 }
 
-export function NotesWorkspace() {
+let globalUniqueCounter = 0;
+const generateUniqueId = (prefix = "block") => {
+  return `${prefix}-${globalUniqueCounter++}-${Date.now()}`;
+};
+
+export function NotesWorkspace({ 
+  isFocusMode, 
+  setIsFocusMode,
+  notesListCollapsed,
+  setNotesListCollapsed
+}: { 
+  isFocusMode: boolean; 
+  setIsFocusMode: React.Dispatch<React.SetStateAction<boolean>>;
+  notesListCollapsed: boolean;
+  setNotesListCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
@@ -132,18 +149,27 @@ export function NotesWorkspace() {
   const [newNoteFolder, setNewNoteFolder] = useState("");
   const [newNoteTags, setNewNoteTags] = useState("");
 
-  // Sidebar controls
+  // Sidebar & Layout controls
   const [sidebarWidth, setSidebarWidth] = useState(240);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedFolderFilter, setSelectedFolderFilter] = useState<string | null>(null);
   const [showTrashOnly, setShowTrashOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"updated" | "title">("updated");
 
-  // Focus Mode & Lightbox
-  const [isFocusMode, setIsFocusMode] = useState(false);
+  // Document Search states
+  const [docSearchOpen, setDocSearchOpen] = useState(false);
+  const [docSearchQuery, setDocSearchQuery] = useState("");
+  const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
+  const docSearchInputRef = useRef<HTMLInputElement>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
+
+  // Editor Widths, Workspace Mode & Lightbox
+  const [editorWidth, setEditorWidth] = useState<"reading" | "comfort" | "full">("reading");
+  const [workspaceMode, setWorkspaceMode] = useState<"document" | "canvas" | "diagram" | "whiteboard">("document");
   const [lightboxImageSrc, setLightboxImageSrc] = useState<string | null>(null);
+  const [slashSearchQuery, setSlashSearchQuery] = useState("");
+  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
 
   // Collapsed Sidebar Sections
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
@@ -165,6 +191,32 @@ export function NotesWorkspace() {
   useEffect(() => {
     blocksRef.current = blocks;
   }, [blocks]);
+
+  // Load preferences on mount (Hydration safe)
+  useEffect(() => {
+    const listCollapsed = localStorage.getItem("nexus_notes_list_collapsed") === "true";
+    const widthPref = localStorage.getItem("nexus_editor_width_preference") as "reading" | "comfort" | "full";
+    const timer = setTimeout(() => {
+      setNotesListCollapsed(listCollapsed);
+      if (widthPref) setEditorWidth(widthPref);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [setNotesListCollapsed]);
+
+  const toggleNotesList = useCallback(() => {
+    setNotesListCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("nexus_notes_list_collapsed", String(next));
+      return next;
+    });
+  }, [setNotesListCollapsed]);
+
+  const handleWidthChange = useCallback((width: "reading" | "comfort" | "full") => {
+    setEditorWidth(width);
+    localStorage.setItem("nexus_editor_width_preference", width);
+  }, []);
+
+  // Reset selected command index on search query change is handled inline when updating query state
 
   // Sidebar Drag Resizer handler using useEffect listener lifecycle
   useEffect(() => {
@@ -193,17 +245,7 @@ export function NotesWorkspace() {
     setIsResizing(true);
   }, []);
 
-  // Global keydown listeners for Alt + F Focus Mode toggle
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        setIsFocusMode((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, []);
+  // Global keydown shortcuts are now managed at page.tsx shell level
 
   // Autofocus New Note Title input
   useEffect(() => {
@@ -226,6 +268,95 @@ export function NotesWorkspace() {
       window.removeEventListener("offline", updateOnlineStatus);
     };
   }, []);
+
+  // Interface for search matches
+  interface SearchMatch {
+    blockIndex: number;
+    start: number;
+    end: number;
+  }
+
+
+  // Scan note blocks to locate search matches
+  const getSearchMatches = useCallback((query: string): SearchMatch[] => {
+    if (!query) return [];
+    const matches: SearchMatch[] = [];
+    const lowerQuery = query.toLowerCase();
+    
+    blocks.forEach((block, blockIndex) => {
+      if (block.type === "divider" || block.type === "image" || block.type === "drawing" || block.type === "table") {
+        return; // Skip non-text blocks for selection matches
+      }
+      
+      const text = block.content || "";
+      const lowerText = text.toLowerCase();
+      let idx = lowerText.indexOf(lowerQuery);
+      
+      while (idx !== -1) {
+        matches.push({
+          blockIndex,
+          start: idx,
+          end: idx + query.length
+        });
+        idx = lowerText.indexOf(lowerQuery, idx + query.length);
+      }
+    });
+    
+    return matches;
+  }, [blocks]);
+
+  const docSearchMatches = getSearchMatches(docSearchQuery);
+
+  const navigateToMatch = useCallback((index: number) => {
+    setCurrentMatchIndex(index);
+    setTimeout(() => {
+      const activeMatchEl = document.getElementById("active-search-match");
+      if (activeMatchEl) {
+        activeMatchEl.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+    }, 50);
+  }, []);
+
+  const closeDocSearch = useCallback(() => {
+    setDocSearchOpen(false);
+    setDocSearchQuery("");
+    setCurrentMatchIndex(0);
+    setTimeout(() => {
+      const textAreas = document.querySelectorAll(".editor-canvas-body textarea");
+      if (textAreas && activeBlockIndex !== null && textAreas[activeBlockIndex]) {
+        (textAreas[activeBlockIndex] as HTMLTextAreaElement).focus();
+      }
+    }, 50);
+  }, [activeBlockIndex]);
+
+  // Monitor Ctrl+F keyboard trigger in current workspace
+  useEffect(() => {
+    const handleWorkspaceKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setDocSearchOpen(true);
+        setActiveBlockIndex(null); // Clear block focus to show highlights on all blocks
+        setTimeout(() => {
+          docSearchInputRef.current?.focus();
+          docSearchInputRef.current?.select();
+        }, 50);
+      }
+    };
+    window.addEventListener("keydown", handleWorkspaceKeyDown);
+    return () => window.removeEventListener("keydown", handleWorkspaceKeyDown);
+  }, []);
+
+  // Monitor clicks outside the slash commands menu to close it
+  useEffect(() => {
+    const handleDocumentClick = (e: MouseEvent) => {
+      if (slashMenuOpen && slashMenuRef.current && !slashMenuRef.current.contains(e.target as Node)) {
+        setSlashMenuOpen(false);
+        setSlashSearchQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleDocumentClick);
+    return () => document.removeEventListener("mousedown", handleDocumentClick);
+  }, [slashMenuOpen]);
 
   // Fetch API callback
   const fetchNotes = useCallback(async (selectFirst = false) => {
@@ -346,7 +477,7 @@ export function NotesWorkspace() {
         const newNote = await res.json();
         setNotes((prev) => [newNote, ...prev]);
         setSelectedNoteId(newNote.id);
-        setBlocks([{ id: `first-${Date.now()}`, type: "text", content: "" }]);
+        setBlocks([{ id: generateUniqueId("first"), type: "text", content: "" }]);
         setNewNoteModalOpen(false);
         setNewNoteTitle("");
         setNewNoteFolder("");
@@ -403,6 +534,75 @@ export function NotesWorkspace() {
       handleCreateNote();
     } else if (e.key === "Escape") {
       setNewNoteModalOpen(false);
+    }
+  };
+
+  const handleNonTextBlockKeyDown = (e: React.KeyboardEvent, index: number) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const nextBlocks = [...blocks];
+      const newBlock: EditorBlock = {
+        id: generateUniqueId(),
+        type: "text",
+        content: "",
+        todoChecked: false
+      };
+      nextBlocks.splice(index + 1, 0, newBlock);
+      setBlocks(nextBlocks);
+      triggerAutosave(nextBlocks);
+      setActiveBlockIndex(index + 1);
+      
+      setTimeout(() => {
+        const textAreas = editorRef.current?.querySelectorAll("textarea");
+        if (textAreas && textAreas[index + 1]) {
+          (textAreas[index + 1] as HTMLTextAreaElement).focus();
+        }
+      }, 50);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      const nextBlocks = blocks.filter((_, i) => i !== index);
+      setBlocks(nextBlocks);
+      triggerAutosave(nextBlocks);
+      const targetIndex = index > 0 ? index - 1 : 0;
+      setActiveBlockIndex(targetIndex);
+      setTimeout(() => {
+        const textAreas = editorRef.current?.querySelectorAll("textarea");
+        if (textAreas && textAreas[targetIndex]) {
+          (textAreas[targetIndex] as HTMLTextAreaElement).focus();
+        }
+      }, 50);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (index > 0) {
+        setActiveBlockIndex(index - 1);
+        setTimeout(() => {
+          const textAreas = editorRef.current?.querySelectorAll("textarea");
+          if (textAreas && textAreas[index - 1]) {
+            (textAreas[index - 1] as HTMLTextAreaElement).focus();
+          } else {
+            const blockElements = editorRef.current?.querySelectorAll(".block-wrapper");
+            if (blockElements && blockElements[index - 1]) {
+              (blockElements[index - 1] as HTMLDivElement).focus();
+            }
+          }
+        }, 50);
+      }
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (index < blocks.length - 1) {
+        setActiveBlockIndex(index + 1);
+        setTimeout(() => {
+          const textAreas = editorRef.current?.querySelectorAll("textarea");
+          if (textAreas && textAreas[index + 1]) {
+            (textAreas[index + 1] as HTMLTextAreaElement).focus();
+          } else {
+            const blockElements = editorRef.current?.querySelectorAll(".block-wrapper");
+            if (blockElements && blockElements[index + 1]) {
+              (blockElements[index + 1] as HTMLDivElement).focus();
+            }
+          }
+        }, 50);
+      }
     }
   };
 
@@ -470,15 +670,21 @@ export function NotesWorkspace() {
 
     // Enter: Insert block
     if (e.key === "Enter" && !e.shiftKey && !slashMenuOpen) {
+      const currentBlock = blocks[index];
+      if (currentBlock.type === "code") {
+        return; // Allow standard newline entry in code textareas
+      }
       e.preventDefault();
-      const nextBlocks = [...blocks];
-      
-      const currentBlock = nextBlocks[index];
       const remainingContent = currentBlock.content.substring(start);
-      currentBlock.content = currentBlock.content.substring(0, start);
+      const nextBlocks = blocks.map((b, idx) => {
+        if (idx === index) {
+          return { ...b, content: b.content.substring(0, start) };
+        }
+        return b;
+      });
 
       const newBlock: EditorBlock = {
-        id: `block-${Date.now()}`,
+        id: generateUniqueId(),
         type: currentBlock.type === "ul" || currentBlock.type === "ol" || currentBlock.type === "todo" ? currentBlock.type : "text",
         content: remainingContent,
         todoChecked: false
@@ -551,49 +757,78 @@ export function NotesWorkspace() {
 
     // Slash command trigger
     if (e.key === "/") {
+      e.preventDefault();
+      e.stopPropagation();
       setSlashMenuOpen(true);
+      setSlashSearchQuery("");
+      setSelectedCommandIndex(0);
     }
   };
 
   // Convert Block type
-  const handleSelectBlockType = (type: EditorBlock["type"]) => {
+  const handleSelectBlockType = useCallback((type: EditorBlock["type"]) => {
     if (activeBlockIndex === null) return;
-    const nextBlocks = [...blocks];
     
-    if (type === "table") {
-      nextBlocks[activeBlockIndex] = {
-        ...nextBlocks[activeBlockIndex],
-        type,
-        content: "",
-        tableData: [
-          ["Header 1", "Header 2"],
-          ["Row 1 Col 1", "Row 1 Col 2"],
-        ]
-      };
-    } else if (type === "image") {
-      nextBlocks[activeBlockIndex] = {
-        ...nextBlocks[activeBlockIndex],
-        type,
-        content: "",
-        imageSrc: "",
-        imageWidth: 100,
-        imageCaption: "Image Caption"
-      };
-    } else if (type === "drawing") {
-      nextBlocks[activeBlockIndex] = {
-        ...nextBlocks[activeBlockIndex],
-        type,
-        content: "",
-        drawingData: []
-      };
-    } else {
-      nextBlocks[activeBlockIndex].type = type;
-    }
+    setBlocks((prevBlocks) => {
+      const nextBlocks = [...prevBlocks];
+      if (type === "table") {
+        nextBlocks[activeBlockIndex] = {
+          ...nextBlocks[activeBlockIndex],
+          type,
+          content: "",
+          tableData: [
+            ["Header 1", "Header 2"],
+            ["Row 1 Col 1", "Row 1 Col 2"],
+          ]
+        };
+      } else if (type === "image") {
+        nextBlocks[activeBlockIndex] = {
+          ...nextBlocks[activeBlockIndex],
+          type,
+          content: "",
+          imageSrc: "",
+          imageWidth: 100,
+          imageCaption: "Image Caption"
+        };
+      } else if (type === "drawing") {
+        nextBlocks[activeBlockIndex] = {
+          ...nextBlocks[activeBlockIndex],
+          type,
+          content: "",
+          drawingData: []
+        };
+      } else {
+        // Strip trailing slash
+        let cleanContent = nextBlocks[activeBlockIndex].content;
+        if (cleanContent.endsWith("/")) {
+          cleanContent = cleanContent.slice(0, -1);
+        }
+        nextBlocks[activeBlockIndex] = {
+          ...nextBlocks[activeBlockIndex],
+          type,
+          content: cleanContent
+        };
+      }
+      
+      setTimeout(() => {
+        triggerAutosave(nextBlocks);
+      }, 0);
+      
+      return nextBlocks;
+    });
 
-    setBlocks(nextBlocks);
     setSlashMenuOpen(false);
-    triggerAutosave(nextBlocks);
-  };
+    setSlashSearchQuery("");
+    setSelectedCommandIndex(0);
+
+    // Return focus to active textarea
+    setTimeout(() => {
+      const textAreas = document.querySelectorAll(".editor-canvas-body textarea");
+      if (textAreas && activeBlockIndex !== null && textAreas[activeBlockIndex]) {
+        (textAreas[activeBlockIndex] as HTMLTextAreaElement).focus();
+      }
+    }, 50);
+  }, [activeBlockIndex, triggerAutosave]);
 
   // Handle Drag & Drop Files
   const handleDragOver = (e: React.DragEvent) => {
@@ -736,6 +971,68 @@ export function NotesWorkspace() {
     target.style.height = `${target.scrollHeight}px`;
   };
 
+  // Split block content into matching segments and wrap with highlights
+  const getHighlightedParts = (text: string, query: string, blockIndex: number) => {
+    if (!query) return text;
+    
+    const parts: React.ReactNode[] = [];
+    let lastIndex = 0;
+    const lowerText = text.toLowerCase();
+    const lowerQuery = query.toLowerCase();
+    
+    // Compute the global match index prefix for matches in this block
+    let globalMatchStartIndex = 0;
+    for (let i = 0; i < blockIndex; i++) {
+      const b = blocks[i];
+      if (b.type !== "divider" && b.type !== "image" && b.type !== "drawing" && b.type !== "table" && b.content) {
+        const lowerB = b.content.toLowerCase();
+        let countIdx = lowerB.indexOf(lowerQuery);
+        while (countIdx !== -1) {
+          globalMatchStartIndex++;
+          countIdx = lowerB.indexOf(lowerQuery, countIdx + lowerQuery.length);
+        }
+      }
+    }
+    
+    let matchIdx = lowerText.indexOf(lowerQuery);
+    let localMatchCounter = 0;
+    
+    if (matchIdx === -1) return text;
+    
+    while (matchIdx !== -1) {
+      // Push segment before match
+      parts.push(text.substring(lastIndex, matchIdx));
+      
+      const currentGlobalIdx = globalMatchStartIndex + localMatchCounter;
+      const isCurrentActive = docSearchOpen && currentGlobalIdx === currentMatchIndex;
+      const matchText = text.substring(matchIdx, matchIdx + query.length);
+      
+      parts.push(
+        <mark 
+          key={matchIdx} 
+          id={isCurrentActive ? "active-search-match" : undefined}
+          style={{
+            background: isCurrentActive ? "#ff9500" : "rgba(255, 222, 100, 0.4)",
+            color: isCurrentActive ? "white" : "var(--ink)",
+            borderRadius: "2px",
+            padding: "1px 2px",
+            boxShadow: isCurrentActive ? "0 0 0 2px rgba(255, 149, 0, 0.3)" : "none",
+            fontWeight: isCurrentActive ? "600" : "normal"
+          }}
+        >
+          {matchText}
+        </mark>
+      );
+      
+      lastIndex = matchIdx + query.length;
+      localMatchCounter++;
+      matchIdx = lowerText.indexOf(lowerQuery, lastIndex);
+    }
+    
+    parts.push(text.substring(lastIndex));
+    return parts;
+  };
+
   // Rendering individual blocks in the canvas editor
   const renderBlockItem = (block: EditorBlock, index: number) => {
     const isActive = activeBlockIndex === index;
@@ -743,7 +1040,14 @@ export function NotesWorkspace() {
     // Render separator divider
     if (block.type === "divider") {
       return (
-        <div key={block.id} className="block-wrapper divider-wrapper" onClick={() => setActiveBlockIndex(index)}>
+        <div 
+          key={block.id} 
+          className="block-wrapper divider-wrapper" 
+          onClick={(e) => { setActiveBlockIndex(index); e.currentTarget.focus(); }}
+          onKeyDown={(e) => handleNonTextBlockKeyDown(e, index)}
+          tabIndex={0}
+          style={{ outline: "none" }}
+        >
           <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "16px 0" }} />
           {isActive && (
             <button className="delete-block-btn" onClick={() => {
@@ -761,7 +1065,14 @@ export function NotesWorkspace() {
     // Render Table blocks
     if (block.type === "table" && block.tableData) {
       return (
-        <div key={block.id} className="block-wrapper table-wrapper" onClick={() => setActiveBlockIndex(index)} style={{ position: "relative" }}>
+        <div 
+          key={block.id} 
+          className={`block-wrapper table-wrapper ${isActive ? "active-table" : ""}`} 
+          onClick={(e) => { setActiveBlockIndex(index); e.currentTarget.focus(); }} 
+          onKeyDown={(e) => handleNonTextBlockKeyDown(e, index)}
+          tabIndex={0}
+          style={{ position: "relative", outline: "none", marginBottom: "32px" }}
+        >
           <table style={{ width: "100%", borderCollapse: "collapse", margin: "12px 0", fontSize: "13px" }}>
             <tbody>
               {block.tableData.map((row, ri) => (
@@ -780,10 +1091,25 @@ export function NotesWorkspace() {
               ))}
             </tbody>
           </table>
-          <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
-            <button className="new-note" style={{ padding: "4px 8px", fontSize: "11px" }} onClick={() => handleAddTableRow(block.id)}>+ Add Row</button>
-            <button className="new-note" style={{ padding: "4px 8px", fontSize: "11px" }} onClick={() => handleAddTableCol(block.id)}>+ Add Column</button>
-            <button className="delete-note-btn" style={{ padding: "4px", height: "auto" }} onClick={() => {
+          <div 
+            className="table-controls"
+            style={{ 
+              position: "absolute", 
+              bottom: "-24px", 
+              right: "4px", 
+              display: "flex", 
+              gap: "6px", 
+              background: "var(--surface)", 
+              border: "1px solid var(--border)", 
+              borderRadius: "8px", 
+              padding: "4px 8px", 
+              boxShadow: "0 4px 12px rgba(0,0,0,0.06)",
+              zIndex: 10
+            }}
+          >
+            <button className="new-note" style={{ padding: "4px 8px", fontSize: "11px", height: "24px" }} onClick={() => handleAddTableRow(block.id)}>+ Row</button>
+            <button className="new-note" style={{ padding: "4px 8px", fontSize: "11px", height: "24px" }} onClick={() => handleAddTableCol(block.id)}>+ Column</button>
+            <button className="delete-note-btn" style={{ padding: "4px", height: "24px", width: "24px", display: "grid", placeItems: "center" }} onClick={() => {
               const next = blocks.filter((_, i) => i !== index);
               setBlocks(next);
               triggerAutosave(next);
@@ -797,7 +1123,26 @@ export function NotesWorkspace() {
     if (block.type === "drawing" && block.drawingData) {
       const hasDrawing = block.drawingData.length > 0;
       return (
-        <div key={block.id} className="block-wrapper drawing-block-wrapper" onClick={() => setActiveBlockIndex(index)} style={{ position: "relative", border: "1px solid var(--border)", borderRadius: "10px", padding: "16px", background: "var(--bg)", display: "flex", flexDirection: "column", gap: "12px", margin: "16px 0" }}>
+        <div 
+          key={block.id} 
+          className="block-wrapper drawing-block-wrapper" 
+          onClick={(e) => { setActiveBlockIndex(index); e.currentTarget.focus(); }} 
+          onKeyDown={(e) => handleNonTextBlockKeyDown(e, index)}
+          tabIndex={0}
+          style={{ 
+            position: "relative", 
+            outline: "none",
+            border: "1px solid var(--border)", 
+            borderRadius: "12px", 
+            padding: "16px", 
+            background: "var(--surface)", 
+            display: "flex", 
+            flexDirection: "column", 
+            gap: "12px", 
+            margin: "24px 0",
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.02)"
+          }}
+        >
           {hasDrawing ? (
             <div 
               onClick={() => setActiveDrawingBlockId(block.id)}
@@ -867,7 +1212,14 @@ export function NotesWorkspace() {
     if (block.type === "image") {
       const hasSrc = block.imageSrc && block.imageSrc.length > 0;
       return (
-        <div key={block.id} className="block-wrapper image-block-wrapper" onClick={() => setActiveBlockIndex(index)} style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "16px 0", gap: "8px" }}>
+        <div 
+          key={block.id} 
+          className="block-wrapper image-block-wrapper" 
+          onClick={(e) => { setActiveBlockIndex(index); e.currentTarget.focus(); }} 
+          onKeyDown={(e) => handleNonTextBlockKeyDown(e, index)}
+          tabIndex={0}
+          style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "24px 0", gap: "8px", outline: "none" }}
+        >
           {hasSrc ? (
             <div style={{ width: `${block.imageWidth || 100}%`, transition: "width 0.15s ease", position: "relative" }} className="resizable-image-container">
               {/* Resizing options */}
@@ -980,20 +1332,46 @@ export function NotesWorkspace() {
           />
         )}
 
-        <textarea
-          value={block.content}
-          onChange={(e) => {
-            handleTextareaInput(e);
-            updateBlockContent(index, e.target.value);
-            // check for markdown shortcuts
-            handleMarkdownShortcuts(index, e.target.value);
-          }}
-          onKeyDown={(e) => handleBlockKeyDown(e, index)}
-          onInput={handleTextareaInput}
-          placeholder={placeholder}
-          rows={1}
-          style={textStyle}
-        />
+        {docSearchOpen && docSearchQuery && activeBlockIndex !== index ? (
+          <div
+            onClick={() => {
+              setActiveBlockIndex(index);
+              setTimeout(() => {
+                const textAreas = document.querySelectorAll(".editor-canvas-body textarea");
+                if (textAreas && textAreas[index]) {
+                  const ta = textAreas[index] as HTMLTextAreaElement;
+                  ta.focus();
+                  ta.style.height = "auto";
+                  ta.style.height = `${ta.scrollHeight}px`;
+                }
+              }, 50);
+            }}
+            style={{
+              ...textStyle,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+              cursor: "text",
+              minHeight: "24px"
+            }}
+          >
+            {getHighlightedParts(block.content, docSearchQuery, index)}
+          </div>
+        ) : (
+          <textarea
+            value={block.content}
+            onChange={(e) => {
+              handleTextareaInput(e);
+              updateBlockContent(index, e.target.value);
+              // check for markdown shortcuts
+              handleMarkdownShortcuts(index, e.target.value);
+            }}
+            onKeyDown={(e) => handleBlockKeyDown(e, index)}
+            onInput={handleTextareaInput}
+            placeholder={placeholder}
+            rows={1}
+            style={textStyle}
+          />
+        )}
 
         {/* Delete Block Overlay */}
         {isActive && blocks.length > 1 && (
@@ -1005,6 +1383,169 @@ export function NotesWorkspace() {
             <Trash2 size={12} />
           </button>
         )}
+      </div>
+    );
+  };
+
+  const getEditorMaxWidth = () => {
+    if (editorWidth === "comfort") return "1000px";
+    if (editorWidth === "full") return "100%";
+    return "720px";
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent) => {
+    const isBackground = e.target === e.currentTarget || 
+      (e.target as HTMLElement).classList.contains("editor-canvas-body") ||
+      (e.target as HTMLElement).classList.contains("editor-content-scroll") ||
+      (e.target as HTMLElement).classList.contains("limit-width-container");
+      
+    if (isBackground) {
+      if (blocks.length === 0) {
+        const newBlock: EditorBlock = {
+          id: generateUniqueId(),
+          type: "text",
+          content: "",
+          todoChecked: false
+        };
+        setBlocks([newBlock]);
+        setActiveBlockIndex(0);
+        setTimeout(() => {
+          const textAreas = editorRef.current?.querySelectorAll("textarea");
+          if (textAreas && textAreas[0]) {
+            (textAreas[0] as HTMLTextAreaElement).focus();
+          }
+        }, 50);
+        return;
+      }
+
+      const lastIndex = blocks.length - 1;
+      const lastBlock = blocks[lastIndex];
+      
+      const isTextBlock = lastBlock.type === "text" || 
+        lastBlock.type === "h1" || 
+        lastBlock.type === "h2" || 
+        lastBlock.type === "h3" || 
+        lastBlock.type === "quote" || 
+        lastBlock.type === "ul" || 
+        lastBlock.type === "ol" || 
+        lastBlock.type === "todo";
+
+      if (isTextBlock) {
+        setActiveBlockIndex(lastIndex);
+        setTimeout(() => {
+          const textAreas = editorRef.current?.querySelectorAll("textarea");
+          if (textAreas && textAreas.length > 0) {
+            (textAreas[textAreas.length - 1] as HTMLTextAreaElement).focus();
+          }
+        }, 50);
+      } else {
+        const newBlock: EditorBlock = {
+          id: generateUniqueId(),
+          type: "text",
+          content: "",
+          todoChecked: false
+        };
+        const nextBlocks = [...blocks, newBlock];
+        setBlocks(nextBlocks);
+        triggerAutosave(nextBlocks);
+        setActiveBlockIndex(lastIndex + 1);
+        setTimeout(() => {
+          const textAreas = editorRef.current?.querySelectorAll("textarea");
+          if (textAreas && textAreas.length > 0) {
+            (textAreas[textAreas.length - 1] as HTMLTextAreaElement).focus();
+          }
+        }, 50);
+      }
+    }
+  };
+
+
+
+  const renderWorkspaceContent = () => {
+    if (workspaceMode === "canvas") {
+      return (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--muted)", gap: "12px", background: "var(--bg)", width: "100%" }}>
+          <Activity size={32} style={{ color: "var(--accent)" }} />
+          <h3 style={{ fontSize: "16px", fontWeight: "bold", margin: 0 }}>Infinite Canvas Mode</h3>
+          <p style={{ fontSize: "12px", margin: 0 }}>This visualization canvas will plug into the workspace layout in Future Milestones.</p>
+        </div>
+      );
+    }
+    if (workspaceMode === "diagram") {
+      return (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--muted)", gap: "12px", background: "var(--bg)", width: "100%" }}>
+          <Grid size={32} style={{ color: "var(--accent)" }} />
+          <h3 style={{ fontSize: "16px", fontWeight: "bold", margin: 0 }}>Diagram Editor Mode</h3>
+          <p style={{ fontSize: "12px", margin: 0 }}>The diagram flow editor will plug into the workspace layout in Future Milestones.</p>
+        </div>
+      );
+    }
+    if (workspaceMode === "whiteboard") {
+      return (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--muted)", gap: "12px", background: "var(--bg)", width: "100%" }}>
+          <Sparkles size={32} style={{ color: "var(--accent)" }} />
+          <h3 style={{ fontSize: "16px", fontWeight: "bold", margin: 0 }}>Whiteboard Workspace Mode</h3>
+          <p style={{ fontSize: "12px", margin: 0 }}>The collaborative sketch whiteboard will plug into the workspace layout in Future Milestones.</p>
+        </div>
+      );
+    }
+
+    if (!selectedNoteId || !selectedNote) return null;
+
+    // Default document workspace mode
+    return (
+      <div 
+        ref={editorRef}
+        className="editor-content-scroll editor-canvas-body"
+        onClick={handleCanvasClick}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onPaste={handlePaste}
+        style={{
+          flex: 1,
+          width: "100%",
+          overflowY: "auto",
+          padding: "60px 0 120px",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center"
+        }}
+      >
+        <div 
+          className="limit-width-container"
+          style={{ 
+            width: "100%", 
+            maxWidth: getEditorMaxWidth(), 
+            padding: "0 24px", 
+            display: "flex", 
+            flexDirection: "column", 
+            gap: "24px", 
+            transition: "max-width 0.2s ease" 
+          }}
+        >
+          {/* Large Hero Title Input */}
+          <input
+            value={selectedNote.title}
+            onChange={(e) => {
+              setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: e.target.value } : n));
+              saveNoteData(selectedNoteId, { title: e.target.value });
+            }}
+            placeholder="Untitled Page"
+            style={{
+              fontSize: "36px",
+              fontWeight: 800,
+              color: "var(--ink)",
+              background: "transparent",
+              border: 0,
+              outline: "none",
+              width: "100%",
+              marginBottom: "28px",
+              letterSpacing: "-0.9px"
+            }}
+          />
+
+          {blocks.map((block, index) => renderBlockItem(block, index))}
+        </div>
       </div>
     );
   };
@@ -1037,24 +1578,45 @@ export function NotesWorkspace() {
 
   const selectedNote = notes.find((n) => n.id === selectedNoteId);
 
+  const commandsList = [
+    { label: "Paragraph", icon: AlignLeft, type: "text" as const, desc: "Start writing plain text", hint: "Text", category: "Basic Blocks" },
+    { label: "Heading 1", icon: Heading1, type: "h1" as const, desc: "Large section header", hint: "#", category: "Basic Blocks" },
+    { label: "Heading 2", icon: Heading2, type: "h2" as const, desc: "Medium section header", hint: "##", category: "Basic Blocks" },
+    { label: "Heading 3", icon: Heading3, type: "h3" as const, desc: "Small section header", hint: "###", category: "Basic Blocks" },
+    { label: "Bulleted List", icon: List, type: "ul" as const, desc: "Create a simple bulleted list", hint: "-", category: "Basic Blocks" },
+    { label: "Numbered List", icon: ListOrdered, type: "ol" as const, desc: "Create a list with sequential numbering", hint: "1.", category: "Basic Blocks" },
+    { label: "Todo Checklist", icon: CheckSquare, type: "todo" as const, desc: "Track tasks with checkable boxes", hint: "[]", category: "Basic Blocks" },
+    { label: "Blockquote", icon: QuoteIcon, type: "quote" as const, desc: "Insert a stylized quote block", hint: ">", category: "Basic Blocks" },
+    { label: "Code Block", icon: CodeIcon, type: "code" as const, desc: "Write formatted source code", hint: "```", category: "Media & Layout" },
+    { label: "Divider Line", icon: Minus, type: "divider" as const, desc: "Separate document sections", hint: "---", category: "Media & Layout" },
+    { label: "Drawing Board", icon: Activity, type: "drawing" as const, desc: "Sketch illustrations inline", hint: "Draw", category: "Media & Layout" },
+    { label: "Image Block", icon: ImageIcon, type: "image" as const, desc: "Embed an image block", hint: "Image", category: "Media & Layout" },
+    { label: "Table Grid", icon: Grid, type: "table" as const, desc: "Organize data in rows and columns", hint: "Table", category: "Media & Layout" },
+  ];
+
+  const filteredCommands = commandsList.filter((c) =>
+    c.label.toLowerCase().includes(slashSearchQuery.toLowerCase()) ||
+    c.desc.toLowerCase().includes(slashSearchQuery.toLowerCase())
+  );
+
   return (
     <div 
       className="notes-workspace-container" 
       style={{ 
         display: "grid",
-        gridTemplateColumns: sidebarCollapsed || isFocusMode ? "0px 1fr" : `${sidebarWidth}px 1fr`,
-        height: "calc(100vh - 120px)",
+        gridTemplateColumns: notesListCollapsed ? "1fr" : `${sidebarWidth}px 1fr`,
+        height: "calc(100vh - 72px)",
         position: "relative",
         transition: isResizing ? "none" : "grid-template-columns 0.25s cubic-bezier(0.4, 0, 0.2, 1)"
       }}
     >
       {/* COLLAPSIBLE SIDEBAR */}
       <aside 
-        className={`panel notes-list-panel ${sidebarCollapsed || isFocusMode ? "collapsed" : ""}`}
+        className={`panel notes-list-panel ${notesListCollapsed ? "collapsed" : ""}`}
         style={{
-          width: sidebarCollapsed || isFocusMode ? "0px" : `${sidebarWidth}px`,
+          width: notesListCollapsed ? "0px" : `${sidebarWidth}px`,
           position: "relative",
-          display: sidebarCollapsed || isFocusMode ? "none" : "flex"
+          display: notesListCollapsed ? "none" : "flex"
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1289,7 +1851,7 @@ export function NotesWorkspace() {
         </div>
 
         {/* Resizer Handle */}
-        {!sidebarCollapsed && !isFocusMode && (
+        {!notesListCollapsed && !isFocusMode && (
           <div
             onMouseDown={startResizing}
             className="sidebar-resizer"
@@ -1310,51 +1872,48 @@ export function NotesWorkspace() {
         )}
       </aside>
 
-      {/* Toggle Sidebar Button */}
-      {!isFocusMode && (
-        <button 
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="sidebar-collapse-trigger-btn"
-          style={{
-            position: "fixed",
-            bottom: "16px",
-            left: sidebarCollapsed ? "16px" : `${sidebarWidth + 16}px`,
-            transition: "left 0.2s ease",
-            zIndex: 30,
-            width: "36px",
-            height: "36px",
-            borderRadius: "50%",
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-            display: "grid",
-            placeItems: "center",
-            color: "var(--accent)",
-            cursor: "pointer"
-          }}
-          title="Toggle Sidebar"
-        >
-          <FolderOpen size={16} />
-        </button>
-      )}
-
       {/* RIGHT EDITOR PANEL */}
-      <main className="panel note-editor-panel" style={{ display: "flex", flexDirection: "column", padding: 0, height: "100%", overflow: "hidden", border: 0, background: "var(--surface)" }}>
+      <main className="panel note-editor-panel" style={{ display: "flex", flexDirection: "column", padding: 0, height: "100%", width: "100%", overflow: "hidden", border: 0, background: "var(--surface)" }}>
         {selectedNoteId && selectedNote ? (
           <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
             
             {/* Header: Actions / Title indicators / Autosave indicators */}
-            <div style={{ padding: "14px 24px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--surface)" }}>
+            <div 
+              className="workspace-header"
+              style={{ padding: "14px 24px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--surface)" }}
+            >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {/* Notes List Sidebar Toggle button */}
+                <button
+                  onClick={toggleNotesList}
+                  className="workspace-sidebar-toggle"
+                  style={{ 
+                    border: "1px solid var(--border)", 
+                    borderRadius: "6px", 
+                    background: "var(--bg)", 
+                    display: "flex", 
+                    alignItems: "center", 
+                    justifyContent: "center", 
+                    height: "30px", 
+                    width: "30px",
+                    marginRight: "6px",
+                    cursor: "pointer",
+                    color: "var(--ink)"
+                  }}
+                  title={notesListCollapsed ? "Show Workspace Sidebar" : "Hide Workspace Sidebar"}
+                >
+                  <Menu size={14} />
+                </button>
+
                 {/* Clean top path */}
-                <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: "500", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                <span className="workspace-breadcrumbs" style={{ fontSize: "12px", color: "var(--muted)", fontWeight: "500", display: "inline-flex", alignItems: "center", gap: "4px" }}>
                   <FileText size={12} style={{ color: "var(--accent)" }} />
                   <span>Workspace</span>
                   <span style={{ color: "#d1cde0" }}>/</span>
                   <span style={{ color: "var(--ink)", fontWeight: "600" }}>{selectedNote.title || "Untitled Note"}</span>
                 </span>
                 
-                <div style={{ display: "flex", gap: "4px", marginLeft: "12px" }}>
+                <div className="workspace-fav-pin" style={{ display: "flex", gap: "4px", marginLeft: "12px" }}>
                   <button 
                     onClick={() => handleToggleState(selectedNoteId, "isPinned")}
                     style={{ border: 0, background: "transparent", color: selectedNote.isPinned ? "var(--accent)" : "var(--muted)", cursor: "pointer" }}
@@ -1373,11 +1932,60 @@ export function NotesWorkspace() {
               </div>
 
               {/* Status indicator / Trash controls */}
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {/* Editor Width preference controller */}
+                <select
+                  value={editorWidth}
+                  className="workspace-width-select"
+                  onChange={(e) => handleWidthChange(e.target.value as "reading" | "comfort" | "full")}
+                  style={{
+                    height: "30px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--ink)",
+                    fontSize: "11px",
+                    padding: "0 8px",
+                    fontWeight: "500",
+                    cursor: "pointer",
+                    outline: "none"
+                  }}
+                  title="Editor Writing Width Preference"
+                >
+                  <option value="reading">Reading Width (720px)</option>
+                  <option value="comfort">Comfort Width (1000px)</option>
+                  <option value="full">Full Width (100%)</option>
+                </select>
+
+                {/* Workspace Mode controller (Document, Canvas, Diagram) */}
+                <select
+                  value={workspaceMode}
+                  className="workspace-view-mode-select"
+                  onChange={(e) => setWorkspaceMode(e.target.value as "document" | "canvas" | "diagram" | "whiteboard")}
+                  style={{
+                    height: "30px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--ink)",
+                    fontSize: "11px",
+                    padding: "0 8px",
+                    fontWeight: "500",
+                    cursor: "pointer",
+                    outline: "none"
+                  }}
+                  title="Workspace View Mode"
+                >
+                  <option value="document">📝 Document Workspace</option>
+                  <option value="canvas">🎨 Infinite Canvas</option>
+                  <option value="diagram">📊 Diagram Editor</option>
+                  <option value="whiteboard">🎨 Whiteboard Mode</option>
+                </select>
+
                 {/* Focus Mode button */}
                 <button
                   onClick={() => setIsFocusMode(!isFocusMode)}
-                  className="new-note"
+                  className="workspace-focus-toggle new-note"
                   style={{
                     padding: "6px 12px",
                     fontSize: "11.5px",
@@ -1395,7 +2003,7 @@ export function NotesWorkspace() {
                 </button>
 
                 {/* Save Status indicators */}
-                <div style={{ fontSize: "11px", color: "var(--muted)", display: "flex", alignItems: "center", gap: "4px" }}>
+                <div className="workspace-autosave-indicator" style={{ fontSize: "11px", color: "var(--muted)", display: "flex", alignItems: "center", gap: "4px" }}>
                   {saveStatus === "saving" && (
                     <>
                       <LoaderCircle className="spin" size={12} style={{ color: "var(--accent)" }} />
@@ -1423,7 +2031,7 @@ export function NotesWorkspace() {
                 </div>
 
                 {selectedNote.isTrash ? (
-                  <div style={{ display: "flex", gap: "8px" }}>
+                  <div className="workspace-trash-actions" style={{ display: "flex", gap: "8px" }}>
                     <button 
                       onClick={() => handleToggleState(selectedNoteId, "isTrash")}
                       className="new-note"
@@ -1442,7 +2050,8 @@ export function NotesWorkspace() {
                 ) : (
                   <button
                     onClick={() => handleToggleState(selectedNoteId, "isTrash")}
-                    style={{ border: "1px solid var(--border)", borderRadius: "8px", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", height: "30px", width: "30px" }}
+                    className="workspace-trash-actions"
+                    style={{ border: "1px solid var(--border)", borderRadius: "8px", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", height: "30px", width: "30px", cursor: "pointer" }}
                     title="Send to Trash"
                   >
                     <Trash2 size={13} style={{ color: "#ff5e5e" }} />
@@ -1464,55 +2073,15 @@ export function NotesWorkspace() {
             )}
 
             {/* BLOCK CANVAS WRITING ENVIRONMENT */}
-            <div 
-              ref={editorRef}
-              className="editor-content-scroll editor-canvas-body"
-              onDragOver={handleDragOver}
-              onDrop={handleDrop}
-              onPaste={handlePaste}
-              style={{
-                flex: 1,
-                overflowY: "auto",
-                padding: "50px 0",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center"
-              }}
-            >
-              {/* Limit reading width container */}
-              <div style={{ width: "100%", maxWidth: "720px", padding: "0 24px", display: "flex", flexDirection: "column", gap: "18px" }}>
-                
-                {/* Large Hero Title Input */}
-                <input
-                  value={selectedNote.title}
-                  onChange={(e) => {
-                    setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: e.target.value } : n));
-                    saveNoteData(selectedNoteId, { title: e.target.value });
-                  }}
-                  placeholder="Untitled Page"
-                  style={{
-                    fontSize: "36px",
-                    fontWeight: 800,
-                    color: "var(--ink)",
-                    background: "transparent",
-                    border: 0,
-                    outline: "none",
-                    width: "100%",
-                    marginBottom: "28px",
-                    letterSpacing: "-0.9px"
-                  }}
-                />
-
-                {blocks.map((block, index) => renderBlockItem(block, index))}
-              </div>
-            </div>
+            {renderWorkspaceContent()}
 
             {/* Floating Slash menu commands popup */}
             {slashMenuOpen && activeBlockIndex !== null && (
               <div 
+                ref={slashMenuRef}
                 style={{
                   position: "fixed",
-                  bottom: "80px",
+                  bottom: "100px",
                   left: "50%",
                   transform: "translateX(-50%)",
                   background: "var(--surface)",
@@ -1520,58 +2089,230 @@ export function NotesWorkspace() {
                   borderRadius: "12px",
                   boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
                   padding: "8px",
-                  zIndex: 80,
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, 1fr)",
-                  gap: "6px",
-                  width: "360px"
+                  zIndex: 100,
+                  width: "360px",
+                  maxHeight: "340px",
+                  display: "flex",
+                  flexDirection: "column",
+                  animation: "fadeIn 0.15s ease",
+                  overflow: "hidden"
                 }}
               >
-                {[
-                  { label: "Paragraph", icon: AlignLeft, type: "text" },
-                  { label: "Heading 1", icon: Heading1, type: "h1" },
-                  { label: "Heading 2", icon: Heading2, type: "h2" },
-                  { label: "Heading 3", icon: Heading3, type: "h3" },
-                  { label: "Bullet List", icon: List, type: "ul" },
-                  { label: "Numbered List", icon: ListOrdered, type: "ol" },
-                  { label: "Todo Checklist", icon: CheckSquare, type: "todo" },
-                  { label: "Blockquote", icon: QuoteIcon, type: "quote" },
-                  { label: "Code Block", icon: CodeIcon, type: "code" },
-                  { label: "Divider Line", icon: Minus, type: "divider" },
-                  { label: "Drawing Board", icon: Activity, type: "drawing" },
-                  { label: "Image Block", icon: ImageIcon, type: "image" },
-                  { label: "Table Grid", icon: Grid, type: "table" },
-                ].map((cmd) => {
-                  const Icon = cmd.icon;
-                  return (
-                    <button
-                      key={cmd.label}
-                      onClick={() => handleSelectBlockType(cmd.type as EditorBlock["type"])}
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "8px",
-                        border: 0,
-                        borderRadius: "8px",
-                        background: "var(--bg)",
-                        color: "var(--ink)",
-                        cursor: "pointer",
-                        fontSize: "11px"
-                      }}
-                    >
-                      <Icon size={16} style={{ color: "var(--accent)" }} />
-                      <span>{cmd.label}</span>
-                    </button>
-                  );
-                })}
-                <button 
-                  onClick={() => setSlashMenuOpen(false)}
-                  style={{ gridColumn: "span 3", border: 0, background: "transparent", color: "#ff5e5e", fontSize: "11px", fontWeight: "bold", padding: "6px", cursor: "pointer" }}
+                <input
+                  ref={(input) => { if (input) input.focus(); }}
+                  value={slashSearchQuery}
+                  onChange={(e) => {
+                    setSlashSearchQuery(e.target.value);
+                    setSelectedCommandIndex(0);
+                  }}
+                  placeholder="Filter commands..."
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    border: "1px solid var(--border)",
+                    borderRadius: "6px",
+                    background: "var(--bg)",
+                    color: "var(--ink)",
+                    fontSize: "12px",
+                    outline: "none",
+                    marginBottom: "6px"
+                  }}
+                  onKeyDown={(e) => {
+                    const safeIndex = filteredCommands.length > 0 ? Math.min(selectedCommandIndex, filteredCommands.length - 1) : 0;
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSlashMenuOpen(false);
+                      setSlashSearchQuery("");
+                      // Focus active textarea
+                      setTimeout(() => {
+                        const textAreas = document.querySelectorAll(".editor-canvas-body textarea");
+                        if (textAreas && activeBlockIndex !== null && textAreas[activeBlockIndex]) {
+                          (textAreas[activeBlockIndex] as HTMLTextAreaElement).focus();
+                        }
+                      }, 50);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      if (filteredCommands.length > 0) {
+                        setSelectedCommandIndex((prev) => (prev + 3) % filteredCommands.length);
+                      }
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      if (filteredCommands.length > 0) {
+                        setSelectedCommandIndex((prev) => (prev - 3 + filteredCommands.length) % filteredCommands.length);
+                      }
+                    } else if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      if (filteredCommands.length > 0) {
+                        setSelectedCommandIndex((prev) => (prev + 1) % filteredCommands.length);
+                      }
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      if (filteredCommands.length > 0) {
+                        setSelectedCommandIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+                      }
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const selectedCmd = filteredCommands[safeIndex];
+                      if (selectedCmd) {
+                        handleSelectBlockType(selectedCmd.type);
+                      }
+                    } else if (e.key === "Backspace" && slashSearchQuery === "") {
+                      setSlashMenuOpen(false);
+                      setTimeout(() => {
+                        const textAreas = document.querySelectorAll(".editor-canvas-body textarea");
+                        if (textAreas && activeBlockIndex !== null && textAreas[activeBlockIndex]) {
+                          (textAreas[activeBlockIndex] as HTMLTextAreaElement).focus();
+                        }
+                      }, 50);
+                    }
+                  }}
+                />
+                <div 
+                  className="notes-scroll"
+                  style={{ 
+                    flex: 1, 
+                    overflowY: "auto", 
+                    display: "grid", 
+                    gridTemplateColumns: "repeat(3, 1fr)", 
+                    gap: "6px",
+                    width: "100%" 
+                  }}
                 >
-                  Close Menu
-                </button>
+                  {filteredCommands.length === 0 ? (
+                    <div style={{ gridColumn: "span 3", padding: "12px", fontSize: "11px", color: "var(--muted)", textAlign: "center" }}>No matches</div>
+                  ) : (
+                    filteredCommands.map((cmd, idx) => {
+                      const Icon = cmd.icon;
+                      const safeIndex = filteredCommands.length > 0 ? Math.min(selectedCommandIndex, filteredCommands.length - 1) : 0;
+                      const isSelected = safeIndex === idx;
+                      return (
+                        <button
+                          key={cmd.label}
+                          onClick={() => {
+                            handleSelectBlockType(cmd.type as EditorBlock["type"]);
+                          }}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "6px",
+                            padding: "10px 4px",
+                            borderRadius: "8px",
+                            border: isSelected ? "1px solid var(--accent)" : "1px solid var(--border)",
+                            background: isSelected ? "var(--accent-soft)" : "var(--bg)",
+                            color: isSelected ? "var(--accent)" : "var(--ink)",
+                            cursor: "pointer",
+                            fontSize: "11.5px",
+                            transition: "all 0.15s ease",
+                            minHeight: "72px"
+                          }}
+                        >
+                          <Icon size={16} style={{ color: isSelected ? "var(--accent)" : "var(--muted)" }} />
+                          <span style={{ fontSize: "10.5px", fontWeight: isSelected ? "600" : "500", textAlign: "center" }}>{cmd.label}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* FLOATING DOCUMENT SEARCH BAR */}
+            {docSearchOpen && (
+              <div 
+                className="workspace-doc-search"
+                style={{
+                  position: "absolute",
+                  top: "65px",
+                  right: "24px",
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "10px",
+                  boxShadow: "0 10px 30px rgba(0,0,0,0.12)",
+                  padding: "8px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  zIndex: 150,
+                  animation: "fadeIn 0.15s ease",
+                  width: "320px"
+                }}
+              >
+                <Search size={14} style={{ color: "var(--muted)" }} />
+                <input
+                  ref={docSearchInputRef}
+                  value={docSearchQuery}
+                  onChange={(e) => {
+                    setDocSearchQuery(e.target.value);
+                    setCurrentMatchIndex(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      closeDocSearch();
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (docSearchMatches.length > 0) {
+                        if (e.shiftKey) {
+                          navigateToMatch((currentMatchIndex - 1 + docSearchMatches.length) % docSearchMatches.length);
+                        } else {
+                          navigateToMatch((currentMatchIndex + 1) % docSearchMatches.length);
+                        }
+                      }
+                    }
+                  }}
+                  placeholder="Search in note..."
+                  style={{
+                    flex: 1,
+                    border: 0,
+                    background: "transparent",
+                    color: "var(--ink)",
+                    fontSize: "12px",
+                    outline: "none"
+                  }}
+                />
+                {docSearchMatches.length > 0 && (
+                  <span style={{ fontSize: "11px", color: "var(--muted)", whiteSpace: "nowrap" }}>
+                    {currentMatchIndex + 1} of {docSearchMatches.length}
+                  </span>
+                )}
+                {docSearchMatches.length === 0 && docSearchQuery && (
+                  <span style={{ fontSize: "11px", color: "#ff5e5e", whiteSpace: "nowrap" }}>
+                    No matches
+                  </span>
+                )}
+                <div style={{ display: "flex", gap: "2px", alignItems: "center" }}>
+                  <button 
+                    onClick={() => {
+                      if (docSearchMatches.length > 0) {
+                        navigateToMatch((currentMatchIndex - 1 + docSearchMatches.length) % docSearchMatches.length);
+                      }
+                    }}
+                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "var(--ink)", padding: "2px", fontSize: "10px" }}
+                    title="Previous match (Shift + Enter)"
+                  >
+                    ▲
+                  </button>
+                  <button 
+                    onClick={() => {
+                      if (docSearchMatches.length > 0) {
+                        navigateToMatch((currentMatchIndex + 1) % docSearchMatches.length);
+                      }
+                    }}
+                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "var(--ink)", padding: "2px", fontSize: "10px" }}
+                    title="Next match (Enter)"
+                  >
+                    ▼
+                  </button>
+                  <button 
+                    onClick={closeDocSearch}
+                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "var(--muted)", padding: "2px", marginLeft: "4px", fontSize: "10px" }}
+                    title="Close search (Esc)"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1700,32 +2441,31 @@ export function NotesWorkspace() {
       )}
 
       {/* FLOAT EXIT FOCUS CONTROLLER */}
-      {isFocusMode && (
-        <button
-          onClick={() => setIsFocusMode(false)}
-          style={{
-            position: "fixed",
-            bottom: "24px",
-            right: "24px",
-            padding: "10px 20px",
-            borderRadius: "30px",
-            border: "1px solid var(--border)",
-            background: "var(--surface)",
-            color: "var(--ink)",
-            fontSize: "12px",
-            fontWeight: "bold",
-            boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
-            zIndex: 90,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            animation: "fadeIn 0.2s ease"
-          }}
-        >
-          <X size={14} /> Exit Focus Mode
-        </button>
-      )}
+      <button
+        onClick={() => setIsFocusMode(false)}
+        className="workspace-float-exit"
+        style={{
+          position: "fixed",
+          bottom: "24px",
+          right: "24px",
+          padding: "10px 20px",
+          borderRadius: "30px",
+          border: "1px solid var(--border)",
+          background: "var(--surface)",
+          color: "var(--ink)",
+          fontSize: "12px",
+          fontWeight: "bold",
+          boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
+          zIndex: 90,
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          animation: "fadeIn 0.2s ease"
+        }}
+      >
+        <X size={14} /> Exit Focus Mode
+      </button>
 
       {/* LIGHTBOX MODAL OVERLAY */}
       {lightboxImageSrc && (
@@ -1743,6 +2483,7 @@ export function NotesWorkspace() {
             animation: "fadeIn 0.15s ease"
           }}
         >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img 
             src={lightboxImageSrc} 
             alt="Fullscreen preview" 

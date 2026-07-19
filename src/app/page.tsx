@@ -18,7 +18,10 @@ import {
   Moon, 
   LoaderCircle,
   Sparkles,
-  MoreHorizontal
+  MoreHorizontal,
+  Activity,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { NotesWorkspace } from "@/components/notes-workspace";
@@ -73,6 +76,11 @@ export default function Home() {
   const [dateString, setDateString] = useState("");
   const [configError, setConfigError] = useState<string | null>(null);
   
+  // Layout & Workspace states
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [notesListCollapsed, setNotesListCollapsed] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  
   // Navigation & view states
   const [activeTab, setActiveTab] = useState("Dashboard");
   const [notesCount, setNotesCount] = useState(0);
@@ -80,6 +88,62 @@ export default function Home() {
 
   const { data: session, isPending } = authClient.useSession();
 
+  // Load sidebar state from localStorage
+  useEffect(() => {
+    const collapsed = localStorage.getItem("nexus_nav_sidebar_collapsed") === "true";
+    const listCollapsed = localStorage.getItem("nexus_notes_list_collapsed") === "true";
+    const timer = setTimeout(() => {
+      setSidebarCollapsed(collapsed);
+      setNotesListCollapsed(listCollapsed);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("nexus_nav_sidebar_collapsed", String(next));
+      return next;
+    });
+  }, []);
+
+  const toggleLeftWorkspace = useCallback(() => {
+    const shouldCollapse = !sidebarCollapsed || !notesListCollapsed;
+    setSidebarCollapsed(shouldCollapse);
+    setNotesListCollapsed(shouldCollapse);
+    localStorage.setItem("nexus_nav_sidebar_collapsed", String(shouldCollapse));
+    localStorage.setItem("nexus_notes_list_collapsed", String(shouldCollapse));
+  }, [sidebarCollapsed, notesListCollapsed]);
+
+  // Monitor Alt+F & Ctrl+B global keydowns
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleLeftWorkspace();
+      }
+      if (e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setIsFocusMode((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalShortcuts);
+    return () => window.removeEventListener("keydown", handleGlobalShortcuts);
+  }, [toggleLeftWorkspace]);
+  // Sync Focus Mode class with document root and body
+  useEffect(() => {
+    if (isFocusMode) {
+      document.documentElement.classList.add("focus-mode-active");
+      document.body.classList.add("focus-mode-active");
+    } else {
+      document.documentElement.classList.remove("focus-mode-active");
+      document.body.classList.remove("focus-mode-active");
+    }
+    return () => {
+      document.documentElement.classList.remove("focus-mode-active");
+      document.body.classList.remove("focus-mode-active");
+    };
+  }, [isFocusMode]);
   // Dynamic greeting based on time of day
   useEffect(() => {
     const hours = new Date().getHours();
@@ -206,8 +270,21 @@ export default function Home() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
-        <div className="brand"><span className="brand-mark">N</span><span>Nexus</span></div>
+      <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${menuOpen ? "sidebar-open" : ""}`} style={{ transition: "transform 0.2s ease, width 0.2s ease, padding 0.2s ease" }}>
+        <div className="brand" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <span className="brand-mark">N</span>
+            <span>Nexus</span>
+          </div>
+          <button 
+            onClick={toggleSidebar}
+            className="icon-button sidebar-collapse-trigger-btn"
+            style={{ padding: "4px", borderRadius: "6px", display: "grid", placeItems: "center", color: "var(--muted)", cursor: "pointer", border: 0, background: "transparent" }}
+            title="Collapse Sidebar (Ctrl + B)"
+          >
+            <ChevronLeft size={16} />
+          </button>
+        </div>
         <div className="workspace-label">PERSONAL SPACE</div>
         <nav aria-label="Main navigation">
           {navItems.map(({ icon: Icon, label }) => (
@@ -298,9 +375,19 @@ export default function Home() {
       </aside>
       {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
 
-      <main className="main-content" style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      <main className={`main-content ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
         <header className="topbar">
           <button className="mobile-menu icon-button" onClick={() => setMenuOpen(true)} aria-label="Open navigation">☰</button>
+          {sidebarCollapsed && (
+            <button 
+              onClick={toggleSidebar}
+              className="icon-button"
+              style={{ display: "grid", placeItems: "center", marginRight: "12px", color: "var(--muted)", cursor: "pointer", border: 0, background: "transparent" }}
+              title="Expand Sidebar (Ctrl + B)"
+            >
+              <ChevronRight size={18} />
+            </button>
+          )}
           <div className="breadcrumb">Personal space <span>/</span> {activeTab}</div>
           <div className="header-actions">
             {activeTab === "Dashboard" ? (
@@ -320,115 +407,237 @@ export default function Home() {
           </div>
         </header>
 
-        <section className="content-wrap" style={{ flex: 1, overflowY: "auto", padding: activeTab === "Notes" ? "20px" : "49px 42px" }}>
+        <section 
+          className="content-wrap" 
+          style={{ 
+            flex: 1, 
+            overflowY: activeTab === "Notes" ? "hidden" : "auto", 
+            padding: activeTab === "Notes" ? "0px" : "49px 42px",
+            position: "relative"
+          }}
+        >
           
           {/* TAB 1: Dashboard View */}
           {activeTab === "Dashboard" && (
-            <>
-              <div className="hero">
-                <div>
-                  <p className="eyebrow">{dateString}</p>
-                  <h1>{greeting}, {firstName}.</h1>
-                  <p className="subtle">A calm space for your ideas, learning, and work.</p>
-                </div>
-                <div className="streak">
-                  <span>✦</span>
-                  <div>
-                    <strong>12 day streak</strong>
-                    <small>Keep the momentum going</small>
-                  </div>
-                </div>
-              </div>
+            (() => {
+              // Internal helper to cleanly parse block editor JSON previews
+              const getNotePreview = (contentStr: string) => {
+                if (!contentStr) return "Empty note content...";
+                try {
+                  const parsed = JSON.parse(contentStr);
+                  if (Array.isArray(parsed)) {
+                    const text = parsed
+                      .filter((b) => b.type === "text" || b.type === "h1" || b.type === "h2" || b.type === "h3" || b.type === "quote")
+                      .map((b) => b.content)
+                      .filter(Boolean)
+                      .join(" ");
+                    return text.substring(0, 110) + (text.length > 110 ? "..." : "");
+                  }
+                } catch {
+                  // Fallback
+                }
+                return contentStr.substring(0, 110) + (contentStr.length > 110 ? "..." : "");
+              };
 
-              <div className="stats-grid">
-                <article className="stat-card" onClick={() => setActiveTab("Notes")} style={{ cursor: "pointer" }}>
-                  <span className="stat-icon violet"><Sparkles size={18} /></span>
-                  <div>
-                    <strong>{notesCount}</strong>
-                    <p>Notes created</p>
-                    <small>Total in brain</small>
-                  </div>
-                </article>
-                <article className="stat-card" onClick={() => setActiveTab("Tasks")} style={{ cursor: "pointer" }}>
-                  <span className="stat-icon orange"><CheckSquare size={18} /></span>
-                  <div>
-                    <strong>7</strong>
-                    <p>Tasks remaining</p>
-                    <small>2 due today</small>
-                  </div>
-                </article>
-                <article className="stat-card" onClick={() => setActiveTab("Flashcards")} style={{ cursor: "pointer" }}>
-                  <span className="stat-icon green"><Layers size={18} /></span>
-                  <div>
-                    <strong>36</strong>
-                    <p>Cards to review</p>
-                    <small>10 min session</small>
-                  </div>
-                </article>
-              </div>
-
-              <div className="dashboard-grid">
-                <section className="panel recent-panel">
-                  <div className="panel-heading">
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: "32px", animation: "fadeIn 0.2s ease" }}>
+                  {/* Hero banner */}
+                  <div className="hero" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "32px", borderRadius: "16px", background: "linear-gradient(135deg, var(--accent) 0%, #4f46e5 100%)", color: "white", boxShadow: "0 10px 30px rgba(111, 93, 246, 0.2)" }}>
                     <div>
-                      <h2>Recent notes</h2>
-                      <p>Pick up where you left off</p>
+                      <p className="eyebrow" style={{ fontSize: "11px", letterSpacing: "1.5px", textTransform: "uppercase", opacity: 0.85, margin: "0 0 8px" }}>{dateString}</p>
+                      <h1 style={{ fontSize: "32px", fontWeight: "800", margin: "0 0 6px", letterSpacing: "-0.8px", color: "white" }}>{greeting}, {firstName}.</h1>
+                      <p className="subtle" style={{ margin: 0, opacity: 0.9, fontSize: "14px", color: "rgba(255,255,255,0.9)" }}>Welcome back to your second brain. Make today count.</p>
                     </div>
-                    <a href="#" onClick={(e) => { e.preventDefault(); setActiveTab("Notes"); }}>View all →</a>
-                  </div>
-                  <div className="notes-list">
-                    {recentNotes.length === 0 ? (
-                      <div style={{ textAlign: "center", padding: "30px 10px", color: "var(--muted)", fontSize: "13px" }}>
-                        No notes created yet. Click below to start!
-                      </div>
-                    ) : (
-                      recentNotes.map((note) => (
-                        <article 
-                          className="note-row" 
-                          key={note.id} 
-                          onClick={() => setActiveTab("Notes")} 
-                          style={{ cursor: "pointer" }}
-                        >
-                          <span className="note-dot" style={{ backgroundColor: "var(--accent)" }} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <h3 style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>{note.title || "Untitled Note"}</h3>
-                            <p>Updated {new Date(note.updatedAt).toLocaleDateString()}</p>
-                          </div>
-                          <button aria-label={`More actions for ${note.title}`}><MoreHorizontal size={14} /></button>
-                        </article>
-                      ))
-                    )}
-                  </div>
-                  <button className="wide-action" onClick={() => setActiveTab("Notes")}>+ Create a new note</button>
-                </section>
-                
-                <section className="right-column">
-                  <article className="panel focus-card">
-                    <div className="panel-heading">
+                    <div className="streak" style={{ display: "flex", alignItems: "center", gap: "12px", background: "rgba(255, 255, 255, 0.15)", padding: "12px 20px", borderRadius: "12px", backdropFilter: "blur(4px)" }}>
+                      <span style={{ fontSize: "24px" }}>✦</span>
                       <div>
-                        <h2>Today&apos;s focus</h2>
-                        <p>One thing at a time</p>
+                        <strong style={{ display: "block", fontSize: "14px" }}>12 day streak</strong>
+                        <small style={{ display: "block", fontSize: "11px", opacity: 0.8 }}>Keep the momentum going</small>
                       </div>
-                      <span className="focus-icon">◎</span>
                     </div>
-                    <div className="focus-empty">
-                      <span style={{ display: "inline-flex", justifyContent: "center", marginBottom: "8px" }}><Sparkles size={20} /></span>
-                      <h3>What matters most today?</h3>
-                      <p>Create a focused task to get started.</p>
-                      <button onClick={() => setActiveTab("Tasks")}>Set a focus</button>
+                  </div>
+
+                  {/* Quick Actions */}
+                  <div>
+                    <h3 style={{ fontSize: "12px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "1.1px", color: "var(--muted)", margin: "0 0 16px" }}>Quick Actions</h3>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px" }}>
+                      <button onClick={() => setActiveTab("Notes")} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "16px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", cursor: "pointer", transition: "transform 0.15s ease, box-shadow 0.15s ease", textAlign: "left" }} className="dashboard-action-btn">
+                        <span style={{ display: "grid", placeItems: "center", width: "32px", height: "32px", borderRadius: "8px", background: "var(--accent-soft)", color: "var(--accent)" }}><Plus size={16} /></span>
+                        <div>
+                          <strong style={{ display: "block", fontSize: "13px", color: "var(--ink)" }}>New Note</strong>
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>Start writing a document</span>
+                        </div>
+                      </button>
+                      <button onClick={() => setActiveTab("Notes")} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "16px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", cursor: "pointer", transition: "transform 0.15s ease, box-shadow 0.15s ease", textAlign: "left" }} className="dashboard-action-btn">
+                        <span style={{ display: "grid", placeItems: "center", width: "32px", height: "32px", borderRadius: "8px", background: "#fff1e4", color: "#e8893d" }}><Activity size={16} /></span>
+                        <div>
+                          <strong style={{ display: "block", fontSize: "13px", color: "var(--ink)" }}>Sketch Drawing</strong>
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>Open vector canvas</span>
+                        </div>
+                      </button>
+                      <button onClick={() => setActiveTab("Notes")} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "16px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", cursor: "pointer", transition: "transform 0.15s ease, box-shadow 0.15s ease", textAlign: "left" }} className="dashboard-action-btn">
+                        <span style={{ display: "grid", placeItems: "center", width: "32px", height: "32px", borderRadius: "8px", background: "#e8f0fe", color: "#4285f4" }}><Search size={16} /></span>
+                        <div>
+                          <strong style={{ display: "block", fontSize: "13px", color: "var(--ink)" }}>Search brain</strong>
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>Find notes instantly</span>
+                        </div>
+                      </button>
+                      <button onClick={() => setActiveTab("Flashcards")} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "16px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", cursor: "pointer", transition: "transform 0.15s ease, box-shadow 0.15s ease", textAlign: "left" }} className="dashboard-action-btn">
+                        <span style={{ display: "grid", placeItems: "center", width: "32px", height: "32px", borderRadius: "8px", background: "#e4f7ef", color: "#34a878" }}><Layers size={16} /></span>
+                        <div>
+                          <strong style={{ display: "block", fontSize: "13px", color: "var(--ink)" }}>Review Cards</strong>
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>Test your knowledge</span>
+                        </div>
+                      </button>
                     </div>
-                  </article>
-                  <article className="panel quote">
-                    <p>“The mind is for having ideas, not holding them.”</p>
-                    <span>— David Allen</span>
-                  </article>
-                </section>
-              </div>
-            </>
+                  </div>
+
+                  {/* Main grid columns */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "28px" }} className="dashboard-layout-main">
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "28px" }}>
+                      
+                      {/* Left: Continue off cards */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <h3 style={{ fontSize: "12px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "1.1px", color: "var(--muted)", margin: 0 }}>Continue where you left off</h3>
+                          <a href="#" onClick={(e) => { e.preventDefault(); setActiveTab("Notes"); }} style={{ fontSize: "12px", color: "var(--accent)", fontWeight: "600" }}>View all →</a>
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                          {recentNotes.length === 0 ? (
+                            <div style={{ padding: "40px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", textAlign: "center", color: "var(--muted)", fontSize: "13px" }}>
+                              No notes found. Create a page to get started.
+                            </div>
+                          ) : (
+                            recentNotes.map((note) => (
+                              <div 
+                                key={note.id} 
+                                onClick={() => setActiveTab("Notes")}
+                                style={{
+                                  background: "var(--surface)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: "14px",
+                                  padding: "20px",
+                                  cursor: "pointer",
+                                  transition: "all 0.15s ease",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "8px"
+                                }}
+                                className="dashboard-card-note"
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "var(--accent)" }} />
+                                  <strong style={{ fontSize: "14px", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {note.title || "Untitled Document"}
+                                  </strong>
+                                </div>
+                                <p style={{ fontSize: "12px", color: "var(--muted)", margin: 0, lineHeight: "1.6" }}>
+                                  {getNotePreview(note.content)}
+                                </p>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "var(--muted)", marginTop: "4px", borderTop: "1px solid var(--border)", paddingTop: "8px" }}>
+                                  <span>Updated {new Date(note.updatedAt).toLocaleDateString()}</span>
+                                  <span style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "4px", background: "var(--bg)", border: "1px solid var(--border)" }}>View Canvas</span>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right: Today's Focus & Review cards */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+                        
+                        {/* Focus Card */}
+                        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+                          <h4 style={{ fontSize: "12px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "1.1px", color: "var(--muted)", margin: 0, display: "flex", justifyContent: "space-between" }}>
+                            <span>Today&apos;s Focus</span>
+                            <span style={{ color: "var(--accent)" }}>◎</span>
+                          </h4>
+                          <div style={{ display: "flex", gap: "10px", alignItems: "flex-start", background: "var(--bg)", padding: "12px", borderRadius: "8px" }}>
+                            <input type="checkbox" defaultChecked={false} style={{ marginTop: "3px", accentColor: "var(--accent)" }} />
+                            <div>
+                              <strong style={{ fontSize: "13px", color: "var(--ink)" }}>Write Engineering Blueprint</strong>
+                              <p style={{ margin: "2px 0 0", fontSize: "11px", color: "var(--muted)" }}>Finish block editor architecture design draft.</p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Flashcards Panel */}
+                        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+                          <h4 style={{ fontSize: "12px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "1.1px", color: "var(--muted)", margin: 0 }}>Review Due</h4>
+                          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                            <div style={{ display: "grid", placeItems: "center", width: "42px", height: "42px", borderRadius: "50%", background: "var(--accent-soft)", color: "var(--accent)", fontSize: "18px", fontWeight: "bold" }}>
+                              36
+                            </div>
+                            <div>
+                              <strong style={{ display: "block", fontSize: "13px", color: "var(--ink)" }}>Spaced Repetition</strong>
+                              <span style={{ fontSize: "11px", color: "var(--muted)" }}>10 min session ready to review</span>
+                            </div>
+                          </div>
+                          <button onClick={() => setActiveTab("Flashcards")} style={{ width: "100%", border: 0, background: "var(--accent)", color: "white", padding: "10px", borderRadius: "8px", fontWeight: "600", fontSize: "12px", cursor: "pointer", transition: "opacity 0.15s ease" }} className="wide-action">
+                            Start Review
+                          </button>
+                        </div>
+
+                        {/* Motivational Quote */}
+                        <article className="panel quote" style={{ padding: "18px 20px", margin: 0 }}>
+                          <p style={{ fontStyle: "italic", margin: "0 0 6px", fontSize: "13.5px", color: "var(--ink)", lineBreak: "normal" }}>“The mind is for having ideas, not holding them.”</p>
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>— David Allen</span>
+                        </article>
+
+                      </div>
+
+                    </div>
+                  </div>
+
+                  {/* Stats Grid */}
+                  <div>
+                    <h3 style={{ fontSize: "12px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "1.1px", color: "var(--muted)", margin: "0 0 16px" }}>Knowledge Stats</h3>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "20px" }}>
+                      <div style={{ padding: "20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", display: "flex", gap: "14px", alignItems: "center" }}>
+                        <span style={{ display: "grid", placeItems: "center", width: "40px", height: "40px", borderRadius: "10px", background: "var(--accent-soft)", color: "var(--accent)" }}><FileText size={18} /></span>
+                        <div>
+                          <strong style={{ fontSize: "18px", display: "block", color: "var(--ink)" }}>{notesCount}</strong>
+                          <span style={{ fontSize: "12px", color: "var(--muted)" }}>Notes Created</span>
+                        </div>
+                      </div>
+                      <div style={{ padding: "20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", display: "flex", gap: "14px", alignItems: "center" }}>
+                        <span style={{ display: "grid", placeItems: "center", width: "40px", height: "40px", borderRadius: "10px", background: "#fff1e4", color: "#e8893d" }}><CheckSquare size={18} /></span>
+                        <div>
+                          <strong style={{ fontSize: "18px", display: "block", color: "var(--ink)" }}>7</strong>
+                          <span style={{ fontSize: "12px", color: "var(--muted)" }}>Tasks Remaining</span>
+                        </div>
+                      </div>
+                      <div style={{ padding: "20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", display: "flex", gap: "14px", alignItems: "center" }}>
+                        <span style={{ display: "grid", placeItems: "center", width: "40px", height: "40px", borderRadius: "10px", background: "#e8f0fe", color: "#4285f4" }}><BrainCircuit size={18} /></span>
+                        <div>
+                          <strong style={{ fontSize: "18px", display: "block", color: "var(--ink)" }}>14</strong>
+                          <span style={{ fontSize: "12px", color: "var(--muted)" }}>Saved Drawings</span>
+                        </div>
+                      </div>
+                      <div style={{ padding: "20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", display: "flex", gap: "14px", alignItems: "center" }}>
+                        <span style={{ display: "grid", placeItems: "center", width: "40px", height: "40px", borderRadius: "10px", background: "#e4f7ef", color: "#34a878" }}><Sparkles size={18} /></span>
+                        <div>
+                          <strong style={{ fontSize: "18px", display: "block", color: "var(--ink)" }}>4.2 hrs</strong>
+                          <span style={{ fontSize: "12px", color: "var(--muted)" }}>Study Session Time</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
           )}
 
           {/* TAB 2: Notes Workspace View */}
-          {activeTab === "Notes" && <NotesWorkspace />}
+          {activeTab === "Notes" && (
+            <NotesWorkspace 
+              isFocusMode={isFocusMode} 
+              setIsFocusMode={setIsFocusMode} 
+              notesListCollapsed={notesListCollapsed}
+              setNotesListCollapsed={setNotesListCollapsed}
+            />
+          )}
 
           {/* OTHER TABS: Coming Soon Placeholders */}
           {activeTab !== "Dashboard" && activeTab !== "Notes" && (

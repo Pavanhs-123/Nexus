@@ -14,10 +14,9 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Configure services
 
-1. Create a PostgreSQL database (Supabase Postgres, Neon, or local PostgreSQL) and put its connection string in `DATABASE_URL`.
-2. Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32` and set `BETTER_AUTH_URL` to the deployed site URL when deploying.
-3. Create a Supabase project and fill in its public URL and anonymous key. Storage will be used beginning in Milestone 4.
-4. Apply the database schema with `npx prisma migrate dev --name init`.
+1. Create a PostgreSQL database (Supabase, Neon, or Neon serverless PostgreSQL) and place its connection string in `DATABASE_URL`.
+2. Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32`.
+3. Apply the database schema using `npx prisma db push` or `npx prisma migrate dev`.
 
 ## Validation
 

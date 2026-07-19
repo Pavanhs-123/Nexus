@@ -248,6 +248,7 @@ a { color: inherit; text-decoration: none; }
 .note-editor-panel {
   background: var(--surface);
   height: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -468,3 +469,190 @@ table td:focus-within {
     display: none !important;
   }
 }
+
+/* --- PRODUCT POLISH SPRINT STYLES --- */
+
+/* Focus Mode Layout Overrides */
+.workspace-float-exit {
+  display: none !important;
+}
+
+.focus-mode-active .sidebar {
+  display: none !important;
+  width: 0px !important;
+  padding: 0 !important;
+  border-right: 0 !important;
+  pointer-events: none !important;
+}
+
+.focus-mode-active .main-content {
+  margin-left: 0px !important;
+  width: 100% !important;
+}
+
+.focus-mode-active .topbar {
+  display: none !important;
+}
+
+.focus-mode-active .content-wrap {
+  padding: 0px !important;
+}
+
+.focus-mode-active .notes-workspace-container {
+  display: flex !important;
+  height: 100vh !important;
+}
+
+.focus-mode-active .notes-list-panel {
+  display: none !important;
+  width: 0px !important;
+}
+
+.focus-mode-active .workspace-header {
+  border-bottom: 0px solid transparent !important;
+  background: transparent !important;
+  padding: 14px 24px 0px 24px !important;
+}
+
+.focus-mode-active .workspace-sidebar-toggle,
+.focus-mode-active .workspace-breadcrumbs,
+.focus-mode-active .workspace-fav-pin,
+.focus-mode-active .workspace-width-select,
+.focus-mode-active .workspace-view-mode-select,
+.focus-mode-active .workspace-trash-actions {
+  display: none !important;
+}
+
+.focus-mode-active .workspace-float-exit {
+  display: flex !important;
+}
+
+/* Caret & Highlighter Accent */
+textarea, input {
+  caret-color: var(--accent) !important;
+}
+
+::selection {
+  background-color: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+textarea::selection {
+  background-color: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+/* Image Shadows & Transitions */
+.resizable-image-container img {
+  border-radius: 12px !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.02);
+  border: 1px solid var(--border) !important;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.resizable-image-container img:hover {
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.04);
+  transform: translateY(-2px);
+}
+
+/* Interactive Dashboard Element Transitions */
+.dashboard-action-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(111, 93, 246, 0.06);
+  border-color: var(--accent) !important;
+}
+
+.dashboard-card-note:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(111, 93, 246, 0.08);
+  border-color: var(--accent) !important;
+}
+
+/* Custom Mini Scrollbars */
+.notes-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.notes-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.notes-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 4px;
+}
+
+.dark .notes-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Contextual Table Control Transitions */
+.table-controls {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.2s;
+}
+
+.table-wrapper.active-table .table-controls,
+.table-wrapper:hover .table-controls,
+.table-wrapper:focus-within .table-controls {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Sidebar Collapse Animations & Layout transitions */
+.sidebar {
+  transition: transform 0.2s ease, width 0.2s ease, padding 0.2s ease, border-color 0.2s ease !important;
+}
+
+.main-content {
+  transition: margin-left 0.2s ease, width 0.2s ease !important;
+}
+
+.sidebar.collapsed {
+  transform: translateX(-100%) !important;
+  width: 0px !important;
+  padding: 0 !important;
+  border-right: 0 !important;
+  pointer-events: none !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  transition: transform 0.2s ease, width 0.2s ease, opacity 0.2s ease, padding 0.2s ease !important;
+}
+
+.main-content.sidebar-collapsed {
+  margin-left: 0px !important;
+  width: 100% !important;
+}
+
+/* Sidebar toggle buttons hover glow */
+.sidebar-collapse-trigger-btn:hover {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+/* Document search fade transitions */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.workspace-doc-search {
+  animation: fadeIn 0.15s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Ensure marks in search highlight look premium */
+mark {
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+
