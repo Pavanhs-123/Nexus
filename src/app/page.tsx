@@ -85,6 +85,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState("Dashboard");
   const [notesCount, setNotesCount] = useState(0);
   const [recentNotes, setRecentNotes] = useState<DashboardNote[]>([]);
+  const [streakCount, setStreakCount] = useState<number>(0);
+  const [hasUserActivity, setHasUserActivity] = useState<boolean>(false);
 
   const { data: session, isPending } = authClient.useSession();
 
@@ -181,16 +183,26 @@ export default function Home() {
       });
   }, []);
 
-  // Fetch recent notes list & count for the dashboard
+  // Fetch recent notes list, count, and streak data for the dashboard
   const fetchDashboardData = useCallback(async () => {
     try {
-      const res = await fetch("/api/notes");
-      if (res.ok) {
-        const data = await res.json();
+      const [notesRes, streakRes] = await Promise.all([
+        fetch("/api/notes"),
+        fetch("/api/streak")
+      ]);
+
+      if (notesRes.ok) {
+        const data = await notesRes.json();
         if (Array.isArray(data)) {
           setNotesCount(data.length);
           setRecentNotes(data.slice(0, 3));
         }
+      }
+
+      if (streakRes.ok) {
+        const streakData = await streakRes.json();
+        setStreakCount(streakData.streak || 0);
+        setHasUserActivity(Boolean(streakData.hasActivity));
       }
     } catch (err: unknown) {
       console.error("Failed to load dashboard notes data:", err instanceof Error ? err.message : "Unknown error");
@@ -439,6 +451,16 @@ export default function Home() {
                 return contentStr.substring(0, 110) + (contentStr.length > 110 ? "..." : "");
               };
 
+              let streakTitle = "Start your first streak";
+              let streakSubtitle = "Create or edit a note to begin";
+              if (hasUserActivity && streakCount > 0) {
+                streakTitle = streakCount === 1 ? "🔥 1 day streak" : `🔥 ${streakCount} day streaks`;
+                streakSubtitle = "Keep the momentum going";
+              } else if (hasUserActivity && streakCount === 0) {
+                streakTitle = "Start your first streak";
+                streakSubtitle = "Create or edit a note today";
+              }
+
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: "32px", animation: "fadeIn 0.2s ease" }}>
                   {/* Hero banner */}
@@ -449,10 +471,10 @@ export default function Home() {
                       <p className="subtle" style={{ margin: 0, opacity: 0.9, fontSize: "14px", color: "rgba(255,255,255,0.9)" }}>Welcome back to your second brain. Make today count.</p>
                     </div>
                     <div className="streak" style={{ display: "flex", alignItems: "center", gap: "12px", background: "rgba(255, 255, 255, 0.15)", padding: "12px 20px", borderRadius: "12px", backdropFilter: "blur(4px)" }}>
-                      <span style={{ fontSize: "24px" }}>✦</span>
+                      <span style={{ fontSize: "24px" }}>🔥</span>
                       <div>
-                        <strong style={{ display: "block", fontSize: "14px" }}>12 day streak</strong>
-                        <small style={{ display: "block", fontSize: "11px", opacity: 0.8 }}>Keep the momentum going</small>
+                        <strong style={{ display: "block", fontSize: "14px" }}>{streakTitle}</strong>
+                        <small style={{ display: "block", fontSize: "11px", opacity: 0.8 }}>{streakSubtitle}</small>
                       </div>
                     </div>
                   </div>

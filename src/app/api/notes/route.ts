@@ -67,6 +67,14 @@ export async function POST(req: Request) {
       },
     });
 
+    // Log user activity in database
+    await prisma.userActivity.create({
+      data: {
+        userId,
+        type: "NOTE_CREATE",
+      },
+    });
+
     return NextResponse.json(note, { status: 201 });
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Unknown error";

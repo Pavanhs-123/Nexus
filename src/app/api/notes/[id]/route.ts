@@ -72,6 +72,16 @@ export async function PATCH(req: Request, props: { params: Params }) {
       },
     });
 
+    // Log user activity in database if title or content or tags or folder was modified
+    if (title !== undefined || content !== undefined || tags !== undefined || folder !== undefined) {
+      await prisma.userActivity.create({
+        data: {
+          userId,
+          type: "NOTE_EDIT",
+        },
+      });
+    }
+
     return NextResponse.json(updatedNote);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Unknown error";
