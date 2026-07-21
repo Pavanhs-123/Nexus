@@ -1,40 +1,72 @@
 # Nexus
 
-A modern, distraction-free block note-taking workspace built for clarity and speed.
+> Powerful enough for professionals. Simple enough for everyone.
 
-Nexus is a personal knowledge application that brings structured document writing, vector sketching, and workspace organization together into a fluid, minimalist interface. Designed with performance and aesthetics in mind, it provides a quiet environment for writing notes, drafting ideas, and managing tasks.
+Nexus is a premium note-taking application designed for students, developers, researchers, creators, and lifelong learners. It brings structured document writing, vector sketching, and workspace organization together into a fluid, minimalist interface built for clarity and speed.
+
+---
+
+## 🚧 Project Status
+
+| Property | Status |
+|---|---|
+| **Current Version** | `v0.1.0 Beta` |
+| **Status** | ✅ Actively Developed |
+| **Current Focus** | Editor Polish & User Feedback |
+
+---
+
+## ✨ Highlights
+
+* ✨ **Rich Block Editor**: Modular paragraph, heading, list, quote, and code blocks
+* ⚡ **Slash Commands**: Instant block transformation and insertion by typing `/`
+* 🎨 **Drawing Board**: Embedded vector canvas for freehand sketches and diagrams
+* 🔍 **Document Search**: Real-time term matching with visual highlight navigation (`Ctrl + F`)
+* 🎯 **Focus Mode**: Distraction-free writing view hiding UI chrome (`Alt + F`)
+* ⌨️ **Keyboard-First Workflow**: Seamless hotkeys for sidebar toggling, search, and navigation
+* 💾 **Autosave**: Real-time debounced background persistence
+* 🗂️ **Folder Organization**: Categorize notes into nested folders and custom tags
+* 📌 **Pinned & Favorites**: Quick access to essential notes in navigation
 
 ---
 
 ## What is Nexus?
 
-Nexus is a premium note-taking application focused on simplicity, productivity, and user experience. 
+Nexus is built for anyone who needs a clean, reliable space to capture thoughts, structure knowledge, and refine ideas without getting bogged down by cluttered menus.
 
-Traditional note tools often force a choice between rigid page structures and cluttered formatting bars. Nexus bridges this gap by offering a block-based editor that feels weightless. Every paragraph, heading, list, code block, or canvas element is a modular block that adapts seamlessly to your workflow.
+Many note-taking apps force users to choose between barebones markdown editors and bloated productivity software. Nexus was created to eliminate this friction. It provides a weightless block editor where every block—from plain text to interactive tables and vector diagrams—adapts smoothly as you write.
 
-Nexus was created to solve workspace friction: fast startup, instant search, zero formatting distraction, and clean data persistence.
+Whether you are drafting technical documentation, taking lecture notes, sketching out system architecture, or organizing daily tasks, Nexus keeps you in the flow.
 
 ---
 
 ## Why Nexus?
 
-The core design philosophy behind Nexus rests on five pillars:
+The design philosophy behind Nexus centers on five core principles:
 
-* **Simple**: Zero setup required to start writing. Everything feels natural and intuitive.
-* **Distraction-Free**: Clean typography and a dedicated Focus Mode keep your attention on your thoughts.
-* **Modern**: Built using state-of-the-art web technology, sleek dark/light aesthetics, and fluid micro-interactions.
-* **Keyboard-Friendly**: Complete control through intuitive hotkeys and slash commands without leaving your keyboard.
-* **Powerful without Complexity**: Advanced features like vector drawing and interactive tables exist when you need them, without overwhelming your daily writing.
+* **Simple**: Zero configuration needed to begin writing immediately.
+* **Distraction-Free**: Clean typography and Focus Mode eliminate visual clutter.
+* **Modern**: Built with modern web technologies, smooth dark/light themes, and subtle micro-animations.
+* **Keyboard-Friendly**: Complete navigation and editing control without reaching for the mouse.
+* **Powerful without Complexity**: Advanced tools like vector drawing and interactive tables stay out of your way until you need them.
+
+---
+
+## Vision
+
+Nexus is not trying to become another overly complicated productivity suite. 
+
+Our goal is to create a premium note-taking experience that feels simple, fast, elegant, and genuinely enjoyable to use. Every future feature added to Nexus will be carefully evaluated to ensure it enhances the core writing experience rather than distracting from it.
 
 ---
 
 ## Current Features
 
 ### ✍️ Writing
-* **Rich Text Blocks**: Paragraphs with auto-resizing layout to display content cleanly.
+* **Rich Text Blocks**: Paragraph blocks with automatic height auto-resizing.
 * **Headings**: H1, H2, and H3 section headers with automatic page title inference.
-* **Lists & Checklists**: Bulleted lists, numbered lists, and interactive todo items.
-* **Quotes & Code**: Stylized blockquotes and syntax-ready code blocks.
+* **Lists & Checklists**: Bulleted lists, numbered lists, and interactive todo check items.
+* **Quotes & Code**: Stylized blockquotes and monospace code blocks.
 
 ### ⚡ Productivity
 * **Slash Menu**: Type `/` inside any text block to transform or insert new block types.
@@ -64,19 +96,46 @@ The core design philosophy behind Nexus rests on five pillars:
 
 ![Slash Command Menu](docs/images/slash-menu.png)
 
+![Focus Mode](docs/images/focus-mode.png)
+
 ![Vector Drawing Board](docs/images/drawing-board.png)
+
+![Document Search](docs/images/document-search.png)
+
+![Sidebar Collapse](docs/images/sidebar-collapse.png)
 
 ---
 
 ## Tech Stack
 
-* **Framework**: [Next.js 16](https://nextjs.org/) (App Router & Turbopack)
-* **Frontend Library**: [React 19](https://react.dev/)
-* **Styling**: [TailwindCSS v4](https://tailwindcss.com/) & Vanilla CSS design tokens
-* **Icons**: [Lucide React](https://lucide.dev/)
-* **Database**: PostgreSQL
-* **ORM**: [Prisma 7](https://www.prisma.io/)
-* **Authentication**: [Better Auth](https://www.better-auth.com/) with Prisma adapter
+| Category | Technology |
+|---|---|
+| **Framework** | [Next.js 16](https://nextjs.org/) (App Router & Turbopack), [React 19](https://react.dev/) |
+| **Styling & UI** | [TailwindCSS v4](https://tailwindcss.com/), Vanilla CSS design tokens, [Lucide React](https://lucide.dev/) |
+| **Database & ORM** | PostgreSQL, [Prisma 7](https://www.prisma.io/) |
+| **Authentication** | [Better Auth](https://www.better-auth.com/) (with Prisma adapter) |
+
+---
+
+## Project Structure
+
+```text
+nexus/
+├── prisma/               # Database schema and migration configuration
+│   └── schema.prisma     # Prisma models (User, Session, Account, Note)
+├── public/               # Static assets and favicons
+├── src/                  # Application source code
+│   ├── app/              # Next.js App Router pages and API routes
+│   │   ├── (auth)/       # Authentication pages (sign-in, sign-up)
+│   │   ├── api/          # REST API endpoints (/api/notes, /api/auth)
+│   │   ├── globals.css   # Core CSS tokens, dark/light theme styles
+│   │   └── page.tsx      # Main application workspace shell
+│   └── components/       # React UI components
+│       ├── drawing-canvas.tsx   # Vector canvas modal component
+│       └── notes-workspace.tsx  # Main block editor workspace component
+├── docs/                 # Documentation assets and screenshots
+└── package.json          # Project dependencies and scripts
+```
 
 ---
 
@@ -94,8 +153,8 @@ Follow these steps to set up Nexus locally on your machine.
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/your-username/nexus.git
-   cd nexus
+   git clone https://github.com/Pavanhs-123/Nexus.git
+   cd Nexus
    ```
 
 2. **Install dependencies**
@@ -161,28 +220,42 @@ Follow these steps to set up Nexus locally on your machine.
 
 ## Roadmap
 
-### Version 0.1 — Core Foundation & Block Editor (Current Release)
+### Version 0.1 — Core Foundation & Block Editor (Current Version)
 - [x] Notion-style block editor architecture
 - [x] Folder organization, tagging, pinned notes, and trash lifecycle
 - [x] Vector canvas drawing modal
 - [x] Focus mode & document search overlay
 - [x] PostgreSQL & Prisma durable persistence with Better Auth
 
-### Version 0.2 — Editor Polish & Refinement
+### Version 0.2 — Editor Polish & Refinement (Planned)
 - [ ] Drag-and-drop block reordering
 - [ ] Export notes to Markdown, PDF, and HTML
 - [ ] Expanded table features (cell formatting & column sorting)
 - [ ] Offline local caching with background synchronization
 
-### Version 0.3 — Intelligent Workspace (AI Integration)
+### Version 0.3 — Intelligent Workspace (Planned)
 - [ ] Inline AI writing assistant (summarize, rephrase, expand)
 - [ ] Automated note tagging and title suggestions
 - [ ] Smart search with semantic embeddings
 
-### Version 1.0 — Long-Term Vision
+### Version 1.0 — Long-Term Vision (Future)
 - [ ] Interactive graph view for interconnected notes
 - [ ] Multi-user collaborative workspace editing
 - [ ] Custom plugin and extension system
+
+---
+
+## Future Features
+
+Planned enhancements aligned with our project vision:
+
+- [ ] Infinite Canvas Mode
+- [ ] AI Writing Assistant
+- [ ] Flashcard Generation & Review
+- [ ] PDF & Markdown Export
+- [ ] Advanced Table Formatting & Sorting
+- [ ] Local Offline Support & Sync
+- [ ] Interactive Knowledge Graph View
 
 ---
 
@@ -221,6 +294,6 @@ Distributed under the MIT License. See `LICENSE` for more information.
 
 ## A Note From The Developer
 
-Nexus started as a personal project out of a desire for a note workspace that feels calm, fast, and thoughtful. Many existing note tools either get weighed down by feature clutter or lack the visual aesthetic needed for creative thinking.
+Nexus began as a personal project out of a desire to build a note-taking application that prioritizes writing experience, speed, and thoughtful design. Many tools on the market today either feel cluttered with complex menus or lack the visual aesthetic needed for creative work.
 
-Nexus was built to put the joy back into writing and organizing ideas. Thank you for exploring the project, and I hope it helps you stay focused and productive!
+Nexus was created to put the joy back into capturing thoughts and organizing ideas. Thank you for checking out the project, and I hope Nexus helps you stay focused and productive!
