@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useCallback } from "react";
 import { 
   Plus, 
   Search, 
@@ -120,6 +120,72 @@ let globalUniqueCounter = 0;
 const generateUniqueId = (prefix = "block") => {
   return `${prefix}-${globalUniqueCounter++}-${Date.now()}`;
 };
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+interface AutoResizingTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  value: string;
+}
+
+function AutoResizingTextarea({ value, style, onChange, onInput, ...props }: AutoResizingTextareaProps) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const adjustHeight = useCallback(() => {
+    const textarea = textareaRef.current;
+    if (textarea) {
+      textarea.style.height = "auto";
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    }
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    adjustHeight();
+  }, [value, adjustHeight]);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    adjustHeight();
+
+    const resizeObserver = new ResizeObserver(() => {
+      adjustHeight();
+    });
+
+    if (textarea.parentElement) {
+      resizeObserver.observe(textarea.parentElement);
+    }
+    resizeObserver.observe(textarea);
+
+    window.addEventListener("resize", adjustHeight);
+
+    if ("fonts" in document) {
+      document.fonts.ready.then(adjustHeight);
+    }
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", adjustHeight);
+    };
+  }, [adjustHeight]);
+
+  return (
+    <textarea
+      ref={textareaRef}
+      value={value}
+      onChange={(e) => {
+        adjustHeight();
+        if (onChange) onChange(e);
+      }}
+      onInput={(e) => {
+        adjustHeight();
+        if (onInput) onInput(e);
+      }}
+      style={style}
+      {...props}
+    />
+  );
+}
 
 export function NotesWorkspace({ 
   isFocusMode, 
@@ -1357,7 +1423,7 @@ export function NotesWorkspace({
             {getHighlightedParts(block.content, docSearchQuery, index)}
           </div>
         ) : (
-          <textarea
+          <AutoResizingTextarea
             value={block.content}
             onChange={(e) => {
               handleTextareaInput(e);
