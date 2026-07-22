@@ -249,6 +249,7 @@ export function NotesWorkspace({
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error" | "offline">("idle");
 
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const saveTitleTimerRef = useRef<NodeJS.Timeout | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const newNoteTitleRef = useRef<HTMLInputElement | null>(null);
   const blocksRef = useRef<EditorBlock[]>(blocks);
@@ -468,7 +469,50 @@ export function NotesWorkspace({
       if (res.ok) {
         setSaveStatus("saved");
         const updatedNode = await res.json();
-        setNotes((prev) => prev.map((n) => (n.id === id ? updatedNode : n)));
+        
+        setNotes((prev) => prev.map((n) => {
+          if (n.id === id) {
+            const merged = { ...updatedNode };
+            
+            // Keep local title if it has changed since the request was initiated or if it wasn't updated in this request
+            if (updates.title === undefined || n.title !== updates.title) {
+              merged.title = n.title;
+            }
+            
+            // Keep local content if it has changed since the request was initiated or if it wasn't updated in this request
+            if (updates.content === undefined || n.content !== updates.content) {
+              merged.content = n.content;
+            }
+            
+            // Keep local tags
+            const isArrayEqual = (a: string[], b: string[]) => {
+              if (a.length !== b.length) return false;
+              return a.every((val, index) => val === b[index]);
+            };
+            if (updates.tags === undefined || !isArrayEqual(n.tags, updates.tags)) {
+              merged.tags = n.tags;
+            }
+            
+            // Keep local folder
+            if (updates.folder === undefined || n.folder !== updates.folder) {
+              merged.folder = n.folder;
+            }
+            
+            // Keep local boolean states
+            if (updates.isPinned === undefined || n.isPinned !== updates.isPinned) {
+              merged.isPinned = n.isPinned;
+            }
+            if (updates.isFavorite === undefined || n.isFavorite !== updates.isFavorite) {
+              merged.isFavorite = n.isFavorite;
+            }
+            if (updates.isTrash === undefined || n.isTrash !== updates.isTrash) {
+              merged.isTrash = n.isTrash;
+            }
+            
+            return merged;
+          }
+          return n;
+        }));
       } else {
         setSaveStatus("error");
       }
@@ -491,13 +535,47 @@ export function NotesWorkspace({
     }, 1200);
   }, [selectedNoteId, saveNoteData]);
 
+  // Debounced title auto-save
+  const triggerTitleAutosave = useCallback((updatedTitle: string) => {
+    if (!selectedNoteId) return;
+    setSaveStatus("saving");
+    if (saveTitleTimerRef.current) clearTimeout(saveTitleTimerRef.current);
+    
+    saveTitleTimerRef.current = setTimeout(() => {
+      saveNoteData(selectedNoteId, {
+        title: updatedTitle,
+      });
+    }, 1200);
+  }, [selectedNoteId, saveNoteData]);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (saveTitleTimerRef.current) clearTimeout(saveTitleTimerRef.current);
+    };
+  }, []);
+
   // Select note from list
   const selectNote = (note: Note) => {
+    let pendingUpdates: Partial<Note> = {};
+    
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
-      // Save pending changes immediately
-      saveNoteData(selectedNoteId!, { content: JSON.stringify(blocks) });
+      pendingUpdates.content = JSON.stringify(blocks);
     }
+    if (saveTitleTimerRef.current) {
+      clearTimeout(saveTitleTimerRef.current);
+      const currentSelectedNote = notes.find((n) => n.id === selectedNoteId);
+      if (currentSelectedNote) {
+        pendingUpdates.title = currentSelectedNote.title;
+      }
+    }
+    
+    if (Object.keys(pendingUpdates).length > 0 && selectedNoteId) {
+      saveNoteData(selectedNoteId, pendingUpdates);
+    }
+    
     setSelectedNoteId(note.id);
     setBlocks(convertMarkdownToBlocks(note.content));
     setSaveStatus("idle");
@@ -676,12 +754,6 @@ export function NotesWorkspace({
   const updateBlockContent = (index: number, content: string) => {
     const nextBlocks = [...blocks];
     nextBlocks[index] = { ...nextBlocks[index], content };
-
-    // Auto-generate title if editing H1 of note
-    if (index === 0 && nextBlocks[0].type === "h1" && content.trim().length > 0 && selectedNoteId) {
-      setNotes((prev) => prev.map((n) => (n.id === selectedNoteId ? { ...n, title: content.trim() } : n)));
-      saveNoteData(selectedNoteId, { title: content.trim() });
-    }
 
     setBlocks(nextBlocks);
     triggerAutosave(nextBlocks);
@@ -1593,8 +1665,9 @@ export function NotesWorkspace({
           <input
             value={selectedNote.title}
             onChange={(e) => {
-              setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: e.target.value } : n));
-              saveNoteData(selectedNoteId, { title: e.target.value });
+              const newTitle = e.target.value;
+              setNotes((prev) => prev.map((n) => n.id === selectedNoteId ? { ...n, title: newTitle } : n));
+              triggerTitleAutosave(newTitle);
             }}
             placeholder="Untitled Page"
             style={{
