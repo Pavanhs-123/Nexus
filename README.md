@@ -176,10 +176,10 @@ Follow these steps to set up Nexus locally on your machine.
    NEXT_PUBLIC_APP_URL="http://localhost:3000"
    ```
 
-5. **Push database schema**
-   Apply the Prisma schema to your PostgreSQL database:
+5. **Run database migrations**
+   Deploys migrations to sync your database with the codebase schema:
    ```bash
-   npx prisma db push
+   npm run migrate:deploy
    ```
 
 6. **Start the development server**
@@ -200,6 +200,36 @@ Follow these steps to set up Nexus locally on your machine.
 | `BETTER_AUTH_SECRET` | Secret key used by Better Auth for signing session tokens. Generate with `openssl rand -base64 32`. |
 | `BETTER_AUTH_URL` | Base URL of the application used by Better Auth for authentication callbacks. |
 | `NEXT_PUBLIC_APP_URL` | Public-facing URL of the web application. |
+
+## Database Migrations Workflow
+
+Nexus uses a production-ready Prisma migrations workflow to track schema changes over time.
+
+### Why Migrations instead of `db push`?
+- **Schema History**: Every change to the database is recorded in version-controlled SQL files under `prisma/migrations/`.
+- **Safe Production Deployments**: Production databases cannot be safely modified using `db push` as it can lead to accidental data loss or destructive table drops. `prisma migrate deploy` executes changes safely and predictably.
+- **Auditability & Drift Control**: Changes are systematically applied via migration scripts that can be audited, reviewed, and rolled back if needed.
+
+### Development Workflow
+When making changes to the database schema (`prisma/schema.prisma`):
+1. **Modify Schema**: Edit fields or models in `prisma/schema.prisma`.
+2. **Generate Migration**: Run the command:
+   ```bash
+   npm run migrate:dev
+   ```
+   This will prompt for a name, generate the SQL script under `prisma/migrations/`, and apply it to your development database.
+3. **Commit Code**: Commit both `prisma/schema.prisma` and the newly generated folder under `prisma/migrations/` to version control.
+
+### Production Workflow
+During production deployment (e.g., Vercel):
+1. **Build Container**:
+   - Vercel runs `npm run build` which triggers `prisma generate` to build TypeScript types for the database client.
+2. **Deployment execution**:
+   - Before or upon starting the application server, execute the migrations:
+   ```bash
+   npm run migrate:deploy
+   ```
+   This deploys all pending version-controlled migrations safely to the production database without data loss.
 
 ---
 

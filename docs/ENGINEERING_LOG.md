@@ -560,3 +560,41 @@ Direct API fetch is used for Resend integrations to eliminate additional NPM bun
 ### Lessons Learned
 Prisma client query extensions are a robust replacement for deprecated Prisma middleware and run transparently inside Better Auth adapters.
 
+---
+
+## 2026-08-04 (Part II)
+
+### Feature / Bug
+Migration from `prisma db push` to Production Prisma Migrations
+
+### Problem
+As the application prepares for a production Vercel deployment, using `prisma db push` is not recommended or safe. A production deployment requires a reliable, history-tracked, version-controlled database schema migration workflow using `prisma migrate dev` and `prisma migrate deploy` to prevent accidental resets or data drops.
+
+### Investigation
+- Evaluated Prisma's schema baselining workflow to safely transition an existing database containing user data without table drops or state destruction.
+- Inspected the database connection strategy using the modern `prisma.config.ts` configuration resolver.
+
+### Root Cause
+Initial project development used `prisma db push` which does not create migration script history files and risks database resets in production environments when changes are detected.
+
+### Solution
+- Created a baseline migration `0_init` using `prisma migrate diff` representing the current PostgreSQL schema state.
+- Marked `0_init` as already applied on the active Supabase database via `prisma migrate resolve --applied 0_init` to construct the `_prisma_migrations` log table safely without executing table creation queries.
+- Added migration CLI shortcuts to `package.json`: `migrate:deploy`, `migrate:dev`, `studio`, and `generate`.
+- Modified `README.md` and created `docs/DEPLOYMENT.md` detailing the development/production migration workflows and rollback rules.
+
+### Files Modified / Created
+- **Created**:
+  - [docs/DEPLOYMENT.md](file:///home/pavan/Programs/nexus/docs/DEPLOYMENT.md)
+  - [prisma/migrations/0_init/migration.sql](file:///home/pavan/Programs/nexus/prisma/migrations/0_init/migration.sql)
+- **Modified**:
+  - [package.json](file:///home/pavan/Programs/nexus/package.json)
+  - [README.md](file:///home/pavan/Programs/nexus/README.md)
+
+### Engineering Decision
+Baselining with `migrate diff` and `migrate resolve --applied` is preferred over resetting or pushing because it preserves production auth and note record tables while establishing the version history table on existing databases.
+
+### Lessons Learned
+Prisma Config (`prisma.config.ts`) seamlessly overrides environment datasources and supports `migrate diff` without needing to define hardcoded `url` parameters in the `schema.prisma` file.
+
+
