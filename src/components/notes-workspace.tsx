@@ -558,7 +558,7 @@ export function NotesWorkspace({
 
   // Select note from list
   const selectNote = (note: Note) => {
-    let pendingUpdates: Partial<Note> = {};
+    const pendingUpdates: Partial<Note> = {};
     
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);

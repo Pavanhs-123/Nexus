@@ -218,10 +218,22 @@ export default function Home() {
     }
   }, [session, configError, fetchDashboardData, activeTab]); // Reload when switching back to dashboard
 
-  // Protect page: Redirect to sign-in if not logged in
+  // Protect page: Redirect based on session availability and approval status
   useEffect(() => {
-    if (!isPending && !session && !configError) {
-      router.replace("/sign-in");
+    if (!isPending && !configError) {
+      if (!session) {
+        router.replace("/sign-in");
+      } else {
+        const user = session.user as unknown as { approvalStatus: string };
+        const status = user.approvalStatus;
+        if (status === "PENDING") {
+          router.replace("/approval-pending");
+        } else if (status === "REJECTED") {
+          router.replace("/access-denied");
+        } else if (status === "SUSPENDED") {
+          router.replace("/account-suspended");
+        }
+      }
     }
   }, [session, isPending, configError, router]);
 

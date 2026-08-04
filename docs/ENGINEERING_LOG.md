@@ -506,3 +506,57 @@ None
 
 ### Commit Hash
 761bbe8
+
+---
+
+## 2026-08-04
+
+### Feature / Bug
+Milestone 8 — Private User Management & Admin Approval System
+
+### Problem
+When deploying Nexus to a private domain, any visitor could register and access private notes. A mechanism was needed to keep the hosted workspace private to approved accounts (pending, active, rejected, suspended states) while keeping the base code open source.
+
+### Investigation
+- Analyzed Next.js App Router middleware performance for intercepting page navigation and API calls.
+- Reviewed Better Auth client-side session states and server-side adapters.
+- Investigated user-space local PostgreSQL database initializations to perform verification test runs.
+
+### Root Cause
+Initial setup lacked user role restrictions and registration authorization checks.
+
+### Solution
+- Updated `schema.prisma` to declare the `ApprovalStatus` enum and audit columns on the `User` model.
+- Connected a local PostgreSQL server in user-space to execute migrations and db push.
+- Implemented `src/middleware.ts` to block and redirect non-active users to status pages (`/approval-pending`, `/access-denied`, `/account-suspended`).
+- Configured a database-level query extension in `src/lib/auth.ts` to auto-approve/bootstrap the first user as an `ADMIN` and trigger registration alerts.
+- Built a loose-coupled `src/lib/email-service.ts` with Console and direct-fetch Resend providers to manage admin alerts and user updates.
+- Built the `/admin` console displaying user statistics, date sorting, keyword search, status tabs, and transition buttons (Approve, Reject, Suspend, Reactivate, Delete).
+- Secured all API endpoints and frontend layout pages.
+
+### Files Modified / Created
+- **Created**:
+  - [src/middleware.ts](file:///home/pavan/Programs/nexus/src/middleware.ts)
+  - [src/lib/email-service.ts](file:///home/pavan/Programs/nexus/src/lib/email-service.ts)
+  - [src/app/(auth)/approval-pending/page.tsx](file:///home/pavan/Programs/nexus/src/app/(auth)/approval-pending/page.tsx)
+  - [src/app/(auth)/access-denied/page.tsx](file:///home/pavan/Programs/nexus/src/app/(auth)/access-denied/page.tsx)
+  - [src/app/(auth)/account-suspended/page.tsx](file:///home/pavan/Programs/nexus/src/app/(auth)/account-suspended/page.tsx)
+  - [src/app/admin/page.tsx](file:///home/pavan/Programs/nexus/src/app/admin/page.tsx)
+  - [src/app/api/admin/users/route.ts](file:///home/pavan/Programs/nexus/src/app/api/admin/users/route.ts)
+  - [src/app/api/admin/users/[id]/route.ts](file:///home/pavan/Programs/nexus/src/app/api/admin/users/[id]/route.ts)
+- **Modified**:
+  - [prisma/schema.prisma](file:///home/pavan/Programs/nexus/prisma/schema.prisma)
+  - [src/lib/auth.ts](file:///home/pavan/Programs/nexus/src/lib/auth.ts)
+  - [src/lib/auth-client.ts](file:///home/pavan/Programs/nexus/src/lib/auth-client.ts)
+  - [src/app/page.tsx](file:///home/pavan/Programs/nexus/src/app/page.tsx)
+  - [src/components/notes-workspace.tsx](file:///home/pavan/Programs/nexus/src/components/notes-workspace.tsx)
+
+### Engineering Decision
+Avoided global module extensions for `better-auth` as Better Auth declares `User` as a type alias (which cannot be redeclared or merged), leading to TypeScript Duplicate Identifier compiler conflicts. Used clean inline casting (`session.user as unknown as { role: string; approvalStatus: string }`) instead to preserve TypeScript compile safety.
+
+### Trade-offs
+Direct API fetch is used for Resend integrations to eliminate additional NPM bundle weights and prevent dynamic module import errors in edge/middleware runtimes.
+
+### Lessons Learned
+Prisma client query extensions are a robust replacement for deprecated Prisma middleware and run transparently inside Better Auth adapters.
+
